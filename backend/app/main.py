@@ -277,13 +277,21 @@ async def sim_start(
 
 @app.post("/api/simulation/pause")
 async def sim_pause():
-    get_engine().pause()
+    eng = get_engine()
+    if eng.scenario and eng.scenario.get("status") in ("running", "paused"):
+        eng.pause_scenario()
+    else:
+        eng.pause()
     return {"status": "paused"}
 
 
 @app.post("/api/simulation/resume")
 async def sim_resume():
-    get_engine().resume()
+    eng = get_engine()
+    if eng.scenario and eng.scenario.get("status") in ("running", "paused"):
+        eng.resume_scenario()
+    else:
+        eng.resume()
     return {"status": "resumed"}
 
 
@@ -656,6 +664,15 @@ async def experiments_comparison():
 # ---------------------------------------------------------------------------
 # WebSocket
 # ---------------------------------------------------------------------------
+@app.middleware("http")
+async def publish_control_state(request, call_next):
+    response = await call_next(request)
+    # Paused and stopped simulations have no ticks to publish command results.
+    if request.method in {"POST", "DELETE", "PUT", "PATCH"} and response.status_code < 300 and sim_engine:
+        await _broadcast(sim_engine.get_state())
+    return response
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await manager.connect(websocket)

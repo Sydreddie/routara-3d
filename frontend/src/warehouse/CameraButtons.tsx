@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { useSimStore } from "@/store/simulation"
+import { useEffect, useState } from "react"
 import {
   ChevronDown, ChevronUp, Crosshair, Maximize2, Pause, Play,
   RotateCcw, RotateCw, Video, ZoomIn, ZoomOut,
@@ -19,6 +20,16 @@ const MODES = [
 
 /** Explicit camera controls so 360° orbit never depends on a mouse gesture. */
 export default function CameraButtons() {
+  const selected = useSimStore(s => s.selectedRobot)
+  useEffect(() => {
+    const sync = (e: Event) => {
+      const value = (e as CustomEvent).detail
+      setMode(value)
+      setAuto(value === "cinematic")
+    }
+    window.addEventListener("routara-mode", sync)
+    return () => window.removeEventListener("routara-mode", sync)
+  }, [])
   const [auto, setAuto] = useState(false)
   const [mode, setMode] = useState<string>("free")
   return (
@@ -37,14 +48,14 @@ export default function CameraButtons() {
           className="bg-transparent text-[10px] text-gray-300 border border-steel/40 rounded px-1 py-0.5 focus:outline-none"
         >
           {MODES.map((m) => (
-            <option key={m.id} value={m.id} className="bg-graphite text-gray-200">{m.label}</option>
+            <option disabled={m.id === "follow" && !selected} key={m.id} value={m.id} className="bg-graphite text-gray-200">{m.label}</option>
           ))}
         </select>
       </div>
-      <button className={BTN} title="Rotate left 360°" onClick={() => { setMode("free"); sendCamera("left") }}>
+      <button className={BTN} title="Rotate left" onClick={() => { setMode("free"); sendCamera("left") }}>
         <RotateCcw size={13} />
       </button>
-      <button className={BTN} title="Rotate right 360°" onClick={() => { setMode("free"); sendCamera("right") }}>
+      <button className={BTN} title="Rotate right" onClick={() => { setMode("free"); sendCamera("right") }}>
         <RotateCw size={13} />
       </button>
       <button className={BTN} title="Tilt up" onClick={() => { setMode("free"); sendCamera("up") }}>
@@ -65,15 +76,15 @@ export default function CameraButtons() {
         title={auto ? "Stop auto 360° orbit" : "Auto 360° orbit"}
         onClick={() => {
           sendCamera("auto")
-          setAuto((v) => !v)
+
         }}
       >
         {auto ? <Pause size={13} /> : <Play size={13} />}
       </button>
       <button
         className={`${BTN} ${mode === "follow" ? "text-cyan-400 border-cyan-500/70 bg-cyan-500/15" : ""}`}
-        title="Follow selected robot"
-        onClick={() => { setMode("follow"); setAuto(false); sendCamera("follow") }}
+        disabled={!selected} title={!selected ? "Select a robot first" : mode === "follow" ? "Exit tracking" : "Follow selected robot"}
+        onClick={() => { sendCamera(mode === "follow" ? "free" : "follow") }}
       >
         <Crosshair size={13} />
       </button>

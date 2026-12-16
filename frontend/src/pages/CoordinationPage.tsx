@@ -35,6 +35,7 @@ const COLOR: Record<string, string> = {
 
 export default function CoordinationPage() {
   const { robots, sim, connected } = useSimStore()
+  const [query,setQuery] = useState("")
   const [tick, setTick] = useState(0)
 
   // Re-render heartbeat-age text once a second without inventing data.
@@ -47,42 +48,26 @@ export default function CoordinationPage() {
   const mode = sim?.mode || "DECENTRALIZED"
 
   const decisionEvents = useMemo(
-    () => events.filter((e) => [
+    () => events.filter((e) => [e.robot_id,e.task_id,e.event_type,e.description].join(" ").toLowerCase().includes(query.toLowerCase()) && [
       "BID_SUBMITTED", "TASK_ASSIGNED", "TASK_REDISTRIBUTED", "TASK_HANDOFF",
       "COLLISION_AVOIDED", "DEADLOCK_DETECTED", "DEADLOCK_RECOVERY",
       "REROUTING", "CENTRAL_DISPATCH", "NO_FEASIBLE_ROBOT",
     ].includes(e.event_type)),
-    [events]
+    [events,query]
   )
 
   // Group the most recent bidding round by task and show every agent's bid so
   // the operator can verify the winner was computed, not fabricated.
   const latestRound = useMemo(() => {
-    const byTask: Record<string, Ev[]> = {}
-    for (const e of events) {
-      if (e.event_type !== "BID_SUBMITTED" || !e.task_id) continue
-      byTask[e.task_id] = byTask[e.task_id] || []
-      byTask[e.task_id].push(e)
-    }
-    const taskIds = Object.keys(byTask)
-    if (!taskIds.length) return null
-    const taskId = taskIds[taskIds.length - 1]
-    const bids = byTask[taskId]
-      .map((e) => {
-        try {
-          const parsed = e.data ? JSON.parse(e.data) : null
-          return parsed
-            ? { robot_id: parsed.robot_id, score: parsed.bid_score, dist: parsed.total_distance, battery: parsed.battery_level, feasible: parsed.feasible, energy: parsed.energy_cost }
-            : null
-        } catch {
-          return null
-        }
-      })
-      .filter(Boolean)
-      .sort((a: any, b: any) => (b.feasible ? 1 : 0) - (a.feasible ? 1 : 0) || b.score - a.score)
-    const assignment = events.find((e) => e.task_id === taskId && e.event_type === "TASK_ASSIGNED")
-    return { taskId, bids, winner: assignment?.robot_id || null, assignedAt: assignment?.timestamp }
-  }, [events])
+    const id = [...events].reverse().find(e=>e.event_type==="BID_SUBMITTED")?.task_id
+    const task = sim?.tasks.find(t=>t.task_id===id)
+    if (!task?.bids?.length) return null
+    const bids = task.bids.map((b:any)=>({
+      robot_id:b.robot_id, score:b.bid_score, dist:b.total_distance, battery:b.battery_level,
+      feasible:b.feasible, energy:b.energy_consumption, reason:b.reason
+    })).sort((a,b)=> Number(b.feasible)-Number(a.feasible) || a.score-b.score || a.robot_id.localeCompare(b.robot_id))
+    return {taskId:id, bids, winner:task.assigned_robot_id}
+  }, [events,sim?.tasks])
 
   const bidCount = events.filter((e) => e.event_type === "BID_SUBMITTED").length
   const assignedCount = events.filter((e) => e.event_type === "TASK_ASSIGNED").length
@@ -124,7 +109,7 @@ export default function CoordinationPage() {
               {latestRound && <span className="ml-auto text-[10px] font-mono text-gray-500">{latestRound.taskId}</span>}
             </div>
             <p className="text-[11px] text-gray-500 mb-3">
-              Every agent publishes its own bid. The highest feasible score wins — no central path is fabricated.
+              Lowest feasible cost wins. Distance 45%, energy 25%, workload 15%, congestion 15%. Robot ID breaks ties.
             </p>
             {latestRound ? (
               <div className="overflow-x-auto">
@@ -133,7 +118,7 @@ export default function CoordinationPage() {
                     <tr className="text-left text-gray-500 border-b border-steel/40">
                       <th className="py-1.5 pr-2">Agent</th>
                       <th className="py-1.5 pr-2">Bid score</th>
-                      <th className="py-1.5 pr-2">Distance</th>
+                      <th className="py-1.5 pr-2">Cells</th>
                       <th className="py-1.5 pr-2">Battery</th>
                       <th className="py-1.5 pr-2">Energy</th>
                       <th className="py-1.5 pr-2">Feasible</th>
@@ -144,17 +129,17 @@ export default function CoordinationPage() {
                     {latestRound.bids.map((b: any) => (
                       <tr key={b.robot_id} className={`border-b border-steel/20 ${b.robot_id === latestRound.winner ? "bg-emerald-500/10" : ""}`}>
                         <td className="py-1.5 pr-2 text-cyan-300">{b.robot_id}</td>
-                        <td className="py-1.5 pr-2 text-gray-200">{b.score?.toFixed?.(2) ?? b.score}</td>
-                        <td className="py-1.5 pr-2 text-gray-400">{b.dist}m</td>
-                        <td className="py-1.5 pr-2 text-gray-400">{b.battery}%</td>
-                        <td className="py-1.5 pr-2 text-gray-400">{b.energy}</td>
+                        <td className="py-1.5 pr-2 text-gray-200">{b.score?.toFixed(4) ?? "—"}</td>
+                        <td className="py-1.5 pr-2 text-gray-400">{b.dist ?? "—"}</td>
+                        <td className="py-1.5 pr-2 text-gray-400">{b.battery == null ? "—" : b.battery+"%"}</td>
+                        <td className="py-1.5 pr-2 text-gray-400">{b.energy ?? "—"}</td>
                         <td className="py-1.5 pr-2">
                           {b.feasible ? <CheckCircle2 size={12} className="text-emerald-400" /> : <XCircle size={12} className="text-rose-400" />}
                         </td>
                         <td className="py-1.5 text-[10px]">
                           {b.robot_id === latestRound.winner
                             ? <span className="text-emerald-400 font-semibold">SELECTED</span>
-                            : <span className="text-gray-600">outbid</span>}
+                            : <span className="text-gray-600">{b.reason || (latestRound.winner ? "Outbid" : "Pending")}</span>}
                         </td>
                       </tr>
                     ))}
@@ -171,7 +156,8 @@ export default function CoordinationPage() {
           <Panel className="p-5">
             <div className="flex items-center gap-2 mb-3">
               <Network size={16} className="text-cyan-400" />
-              <SectionTitle>Live Coordination Events</SectionTitle>
+              <SectionTitle>Decisions</SectionTitle>
+              <input className="input-field max-w-xs" placeholder="Filter robot, task or decision" value={query} onChange={e=>setQuery(e.target.value)} />
               <span className="ml-auto text-[10px] text-gray-500">{decisionEvents.length} decisions</span>
             </div>
             <div className="max-h-[440px] overflow-y-auto space-y-1 font-mono text-[10px] bg-black/30 p-3 rounded border border-steel/30">
@@ -225,7 +211,7 @@ export default function CoordinationPage() {
           </Panel>
         </div>
       </div>
-      <div className="text-[9px] text-gray-600 mt-4 font-mono">render tick {tick} · source: WebSocket state snapshot + event log</div>
+      <div className="text-[9px] text-gray-600 mt-4 font-mono">Counts cover the latest {events.length} simulation events.</div>
     </div>
   )
 }

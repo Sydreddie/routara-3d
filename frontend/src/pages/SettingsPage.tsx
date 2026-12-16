@@ -3,12 +3,12 @@ import { Panel, SectionTitle, Divider, Btn } from "@/components/ui"
 import { Bot, Truck, ShieldAlert, Palette, Monitor, Check } from "lucide-react"
 
 export default function SettingsPage() {
-  const { theme, setTheme } = useSimStore()
+  const { theme, setTheme, showPaths, showLabels, togglePaths, toggleLabels } = useSimStore()
   const apiBase = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000"
   const wsUrl = import.meta.env.VITE_WS_URL || "ws://127.0.0.1:8000/ws"
 
   return (
-    <div className="h-full w-full overflow-y-auto p-6">
+    <div className="h-full w-full overflow-y-auto p-6 max-w-4xl">
       <h1 className="text-2xl font-bold text-white mb-6">Settings</h1>
       <Panel className="p-5">
         <SectionTitle>Appearance</SectionTitle>
@@ -41,31 +41,21 @@ export default function SettingsPage() {
 
           <div className="flex items-center justify-between">
             <span className="text-sm text-gray-300">Simulation Backend</span>
-            <span className="text-xs text-gray-400 font-mono break-all max-w-[55%] text-right">{apiBase}</span>
+            <span className="text-xs text-gray-400 font-mono break-all max-w-[55%] text-right">{new URL(apiBase, location.href).origin}</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-sm text-gray-300">WebSocket</span>
-            <span className="text-xs text-gray-400 font-mono break-all max-w-[55%] text-right">{wsUrl}</span>
+            <span className="text-xs text-gray-400 font-mono break-all max-w-[55%] text-right">{new URL(wsUrl, location.href).origin}</span>
           </div>
         </div>
-        <Divider label="Simulation Defaults" />
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-gray-300">Navigation Paths</span>
-            <Btn variant="ghost" size="small">Enabled</Btn>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-gray-300">Robot Labels</span>
-            <Btn variant="ghost" size="small">Enabled</Btn>
-          </div>
+        <Divider label="Warehouse display" />
+        <div className="space-y-3 pt-4 text-sm">
+          <label className="flex gap-3"><input type="checkbox" checked={showPaths} onChange={togglePaths}/>Navigation paths</label>
+          <label className="flex gap-3"><input type="checkbox" checked={showLabels} onChange={toggleLabels}/>Robot labels</label>
+          <button className="btn-ghost" onClick={()=>useSimStore.setState({theme:"dark",showPaths:true,showLabels:true})}>Reset display preferences</button>
         </div>
       </Panel>
-
-      <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Btn variant="ghost" icon={<Bot size={16} />}>Fleet Presets</Btn>
-        <Btn variant="ghost" icon={<Truck size={16} />}>Delivery Templates</Btn>
-        <Btn variant="ghost" icon={<ShieldAlert size={16} />}>Failure Lab Config</Btn>
-      </div>
+      <p className="text-xs mt-4 text-gray-400">ROUTARA 3D · SIH26123 · Display preferences are saved in this browser.</p>
     </div>
   )
 }

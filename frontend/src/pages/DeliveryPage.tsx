@@ -24,8 +24,11 @@ type Location = { zone_id: string; label: string; x: number; z: number; row: num
 export default function DeliveryPage() {
   const navigate = useNavigate()
   const { tasks, setTasks, setSelectedTask } = useSimStore()
-  const [list, setList] = useState<any[]>([])
-  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState("")
+  const [status, setStatus] = useState("")
+  const list = tasks.filter(t => (!status || t.status === status) &&
+    [t.task_id,t.cargo_name,t.assigned_robot_id,t.destination_label].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
+  const [open, setOpen] = useState(() => new URLSearchParams(location.search).has("new"))
   const [locations, setLocations] = useState<Location[]>([])
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState({
@@ -37,10 +40,14 @@ export default function DeliveryPage() {
     zone_id: "",
   })
 
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && !creating) setOpen(false) }
+    window.addEventListener("keydown", escape)
+    return () => window.removeEventListener("keydown", escape)
+  }, [creating])
   const load = async () => {
     try {
       const d = await listTasks()
-      setList(d)
       setTasks(d)
     } catch {}
   }
@@ -49,9 +56,7 @@ export default function DeliveryPage() {
     load()
   }, [])
 
-  useEffect(() => {
-    if (tasks.length) setList(tasks)
-  }, [tasks])
+
 
   useEffect(() => {
     listLocations()
@@ -66,6 +71,12 @@ export default function DeliveryPage() {
   const selectedZone = locations.find((l) => l.zone_id === form.zone_id) || locations[0]
 
   const handleCreate = async () => {
+    if (creating) return
+    if (!form.cargo_name.trim() || !Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1 ||
+        !form.weight || !Number.isFinite(Number(form.weight)) || Number(form.weight) < 0) {
+      alert("Enter cargo, a positive whole quantity and a nonnegative weight.")
+      return
+    }
     if (!selectedZone) {
       alert("No valid delivery zones available from the backend.")
       return
@@ -75,7 +86,7 @@ export default function DeliveryPage() {
       const res = await createDelivery({
         cargo_name: form.cargo_name,
         cargo_type: form.cargo_type,
-         quantity: Math.max(1, Number(form.quantity) || 0),
+         quantity: Number(form.quantity),
          weight: Math.max(0, Number(form.weight) || 0),
          priority: Math.min(5, Math.max(1, Number(form.priority) || 1)),
         destination_x: selectedZone.x,
@@ -109,7 +120,6 @@ export default function DeliveryPage() {
     try {
       await cancelTask(id)
       const d = await listTasks()
-      setList(d)
       setTasks(d)
     } catch (e: any) {
       alert("Could not cancel: " + e.message)
@@ -133,6 +143,14 @@ export default function DeliveryPage() {
 
       <Panel className="p-5">
         <SectionTitle>All Deliveries</SectionTitle>
+        <div className="flex gap-2 mb-3">
+          <input className="input-field max-w-sm" placeholder="Search task, cargo, robot or destination" value={search} onChange={e=>setSearch(e.target.value)} />
+          <select className="input-field max-w-xs" aria-label="Task status" value={status} onChange={e=>setStatus(e.target.value)}>
+            <option value="">All statuses</option>
+            {Array.from(new Set([...tasks.map(t=>t.status),status])).filter(Boolean).map(v=><option key={v}>{v}</option>)}
+          </select>
+          <button className="btn-ghost" onClick={()=>{setSearch("");setStatus("")}}>Clear</button>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -167,7 +185,7 @@ export default function DeliveryPage() {
                 </tr>
               ))}
               {list.length === 0 && (
-                <tr><td colSpan={8} className="py-8 text-center text-gray-500 text-xs">No deliveries yet. Create one above.</td></tr>
+                <tr><td colSpan={8} className="py-8 text-center text-gray-500 text-xs">{tasks.length ? "No matching deliveries." : "No deliveries yet. Create one above."}</td></tr>
               )}
             </tbody>
           </table>
@@ -228,8 +246,7 @@ export default function DeliveryPage() {
                 </select>
               </div>
               <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/5 p-3 text-[11px] text-gray-400">
-                After confirming, the Failure Resilience Lab opens automatically with the live 2D delivery
-                and the robot-to-robot communication feed.
+                Confirm to track this order in the Failure Resilience Lab with the 3D map and event feed.
               </div>
               <div className="flex justify-end gap-2 pt-1">
                 <Btn onClick={() => setOpen(false)} variant="ghost">Cancel</Btn>

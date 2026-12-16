@@ -341,7 +341,7 @@ class RobotAgent:
     # ---------------- heartbeat ----------------
     def heartbeat(self) -> None:
         self.last_heartbeat = time.time()
-        self.communication_status = "online"
+        self.communication_status = self.comm_mode
 
     def is_heartbeat_stale(self, threshold: float = 10.0) -> bool:
         return (time.time() - self.last_heartbeat) > threshold

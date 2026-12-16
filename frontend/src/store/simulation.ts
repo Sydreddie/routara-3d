@@ -77,6 +77,7 @@ export const useSimStore = create<SimulationStore>()(
           const tasks = s.tasks || []
           return {
             sim: s,
+            simSpeed: s.speed,
             robots,
             tasks,
             inventory: s.inventory || [],
@@ -92,7 +93,12 @@ export const useSimStore = create<SimulationStore>()(
       togglePaths: () => set((s) => ({ showPaths: !s.showPaths })),
       toggleLabels: () => set((s) => ({ showLabels: !s.showLabels })),
       toggleHeatmap: () => set((s) => ({ showHeatmap: !s.showHeatmap })),
-      setSpeed: (v) => set({ simSpeed: v }),
+      setSpeed: async (v) => {
+        try {
+          const { simSpeed } = await import("@/services/api")
+          await simSpeed(v)
+        } catch (error) { alert(String(error)) }
+      },
       setTheme: (t) => set({ theme: t }),
       addLog: (l) => set((s) => ({ logs: [l, ...s.logs].slice(0, 500) })),
       setLogs: (logs) => set({ logs }),
@@ -103,12 +109,12 @@ export const useSimStore = create<SimulationStore>()(
       // from the live backend, never from stale localStorage.
       partialize: (s) => ({
         sidebarOpen: s.sidebarOpen,
-        fullscreen: s.fullscreen,
+
         activePage: s.activePage,
         showPaths: s.showPaths,
         showLabels: s.showLabels,
         showHeatmap: s.showHeatmap,
-        simSpeed: s.simSpeed,
+
         theme: s.theme,
         selectedRobot: s.selectedRobot,
       }),

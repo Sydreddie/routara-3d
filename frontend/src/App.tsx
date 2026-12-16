@@ -30,7 +30,9 @@ export default function App() {
 }
 
 function Shell() {
-  const { connected, sim, setState, theme } = useSimStore()
+  const connected = useSimStore(s => s.connected)
+  const setState = useSimStore(s => s.setState)
+  const theme = useSimStore(s => s.theme)
   const location = useLocation()
 
   useEffect(() => {
@@ -47,45 +49,17 @@ function Shell() {
 
   useEffect(() => {
     let active = true
-    let refreshing = false
-    const refresh = () => {
-      if (refreshing) return
-      refreshing = true
-      simState().then((s) => {
-        if (active) setState(s)
-      }).catch(() => {}).finally(() => {
-        refreshing = false
-      })
+    // Only poll during a socket outage. Never start or resume on reconnect.
+    let timer: number
+    async function refresh() {
+      try {
+        const snapshot = await simState()
+        if (active && !useSimStore.getState().connected) setState(snapshot)
+      } catch { /* Keep the last snapshot visibly marked stale. */ }
+      if (active) timer = window.setTimeout(refresh, 5000)
     }
-    const timer = window.setInterval(refresh, connected ? 5000 : 5000)
-    if (!connected) {
-      refresh()
-      return () => {
-        active = false
-        window.clearInterval(timer)
-      }
-    }
-    // Use this one snapshot for both hydration and the idle-start decision.
-    // Avoid issuing a duplicate GET every time the WebSocket connects.
-    if (refreshing) return () => {
-      active = false
-      window.clearInterval(timer)
-    }
-    refreshing = true
-    simState()
-      .then((s) => {
-        if (!active) return
-        setState(s)
-        if (!s.running) return simStart("DECENTRALIZED").catch(() => {})
-      })
-      .catch(() => {})
-      .finally(() => {
-        refreshing = false
-      })
-    return () => {
-      active = false
-      window.clearInterval(timer)
-    }
+    if (!connected) refresh()
+    return () => { active = false; window.clearTimeout(timer) }
   }, [connected, setState])
 
   return (
@@ -93,6 +67,7 @@ function Shell() {
       <Sidebar pages={PAGES} active={location.pathname} />
       <div className="flex-1 flex flex-col h-full overflow-hidden relative">
         <Topbar pages={PAGES} active={location.pathname} />
+        {!connected && <div role="status" className="text-xs py-1 px-5 bg-amber-900 text-white">Live feed unavailable · readings may be stale</div>}
         <main className="flex-1 overflow-hidden relative">
           <Suspense fallback={<div className="h-full flex items-center justify-center text-gray-500">Loading...</div>}>
             <Routes>

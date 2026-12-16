@@ -80,15 +80,17 @@ export default function CommunicationPage() {
       await setNetworkMode(robotId, mode)
       const next = await getNetwork().catch(() => null)
       if (next) setNetwork(next)
-    } finally {
+    } catch (error) { alert(String(error)) } finally {
       setBusy(null)
     }
   }
 
+  const [query,setQuery] = useState("")
+  const visibleEvents = events.filter(e=>[e.robot_id,e.task_id,e.event_type,e.description].join(" ").toLowerCase().includes(query.trim().toLowerCase()))
   const online = network?.online ?? robots.filter((r) => r.communication_status === "online").length
   const total = network?.total ?? robots.length
-  const reliability = network ? (network.reliability * 100).toFixed(1) : "100.0"
-  const health = network?.health || "healthy"
+  const reliability = network?.sent ? (network.reliability * 100).toFixed(1) + "%" : "—"
+  const health = network?.health || "unknown"
   const healthCls = health === "healthy"
     ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
     : health === "degraded"
@@ -100,7 +102,7 @@ export default function CommunicationPage() {
       <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-white">Communication Network</h1>
-          <p className="text-sm text-gray-400">Peer-to-peer traffic, message delivery, latency, packet loss and live connectivity controls.</p>
+          <p className="text-sm text-gray-400">Simulated robot events broadcast to peers. One broadcast can produce several receipts. Reliability measures broadcasts without loss.</p>
         </div>
         <div className="flex items-center gap-2">
           <Badge className={healthCls}>NETWORK {health.toUpperCase()}</Badge>
@@ -113,11 +115,11 @@ export default function CommunicationPage() {
 
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-5">
         <MetricTile label="Online agents" value={`${online}/${total}`} accent="text-emerald-400" />
-        <MetricTile label="Messages sent" value={String(network?.sent ?? 0)} accent="text-cyan-400" icon={<ArrowUp size={12} />} />
-        <MetricTile label="Delivered" value={String(network?.received ?? 0)} accent="text-emerald-400" icon={<ArrowDown size={12} />} />
+        <MetricTile label="Broadcasts" value={String(network?.sent ?? 0)} accent="text-cyan-400" icon={<ArrowUp size={12} />} />
+        <MetricTile label="Peer receipts" value={String(network?.received ?? 0)} accent="text-emerald-400" icon={<ArrowDown size={12} />} />
         <MetricTile label="Failed" value={String(network?.failed ?? 0)} accent="text-rose-400" />
         <MetricTile label="Delayed" value={String(network?.delayed ?? 0)} accent="text-amber-400" />
-        <MetricTile label="Reliability" value={`${reliability}%`} accent="text-cyan-300" />
+        <MetricTile label="Reliability" value={reliability} accent="text-cyan-300" />
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6">
@@ -126,9 +128,9 @@ export default function CommunicationPage() {
             <SectionTitle>Network Summary</SectionTitle>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <Summary label="Carrying work" value={String(robots.filter((r) => r.current_task_id).length)} cls="text-cyan-400" />
-              <Summary label="Conflicts avoided" value={String(sim?.metrics?.collision_events ?? 0)} cls="text-amber-400" />
-              <Summary label="Task handoffs" value={String(sim?.metrics?.tasks_interrupted ?? 0)} cls="text-rose-400" />
-              <Summary label="Heartbeat window" value="2.0 s" cls="text-gray-300" />
+              <Summary label="Traffic conflicts" value={String(sim?.metrics?.collision_events ?? 0)} cls="text-amber-400" />
+              <Summary label="Interrupted tasks" value={String(sim?.metrics?.tasks_interrupted ?? 0)} cls="text-rose-400" />
+              <Summary label="Oldest heartbeat" value={network?.agents?.length ? Math.max(...network.agents.map((a:any)=>a.heartbeat_age))+" s" : "—"} cls="text-gray-300" />
             </div>
           </Panel>
 
@@ -145,13 +147,13 @@ export default function CommunicationPage() {
                         <Bot size={14} />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-white">{a.robot_id}</div>
+                        <button className="text-xs font-bold text-white hover:underline" aria-pressed={query===a.robot_id} onClick={()=>setQuery(query===a.robot_id?"":a.robot_id)}>{a.robot_id}</button>
                         <div className="text-[10px] text-gray-500 truncate">
                           {robot?.state || a.state} · hb {a.heartbeat_age}s · {a.latency_ms} ms
                         </div>
                       </div>
                       <span className={`w-2 h-2 rounded-full shrink-0 ${
-                        a.communication_status === "online" ? "bg-emerald-400 shadow-[0_0_8px_#10b981]"
+                        a.communication_status === "online" ? "bg-emerald-400 "
                           : a.communication_status === "offline" ? "bg-rose-500"
                           : "bg-amber-400"
                       }`} />
@@ -160,7 +162,7 @@ export default function CommunicationPage() {
                       <span className="text-cyan-400">↑{a.messages_sent}</span>
                       <span className="text-emerald-400">↓{a.messages_received}</span>
                       <span className={a.messages_failed ? "text-rose-400" : "text-gray-500"}>✕{a.messages_failed}</span>
-                      <span className={a.messages_delayed ? "text-amber-400" : "text-gray-500"}>⌛{a.messages_delayed}</span>
+                      <span className={a.messages_delayed ? "text-amber-400" : "text-gray-500"}>Delay {a.messages_delayed}</span>
                     </div>
                     <div className="flex gap-1 mt-2">
                       {MODES.map((m) => (
@@ -192,11 +194,12 @@ export default function CommunicationPage() {
         <Panel className="lg:col-span-2 p-5">
           <div className="flex items-center gap-2 mb-3">
             <Radio size={16} className="text-cyan-400" />
-            <SectionTitle>Live Messages</SectionTitle>
-            <span className="ml-auto text-[10px] text-gray-500">{events.length} messages</span>
+            <SectionTitle>Simulation events</SectionTitle>
+            <span className="ml-auto text-[10px] text-gray-500">{visibleEvents.length} events</span>
           </div>
+          <input className="input-field mb-2" placeholder="Filter events by robot, task or type" value={query} onChange={e=>setQuery(e.target.value)} />
           <div className="max-h-[640px] overflow-y-auto space-y-1 font-mono text-[11px] bg-black/30 p-3 rounded border border-steel/30">
-            {events.map((e, i) => (
+            {visibleEvents.map((e, i) => (
               <div key={`${e.timestamp || ""}-${i}`} className="leading-relaxed">
                 <span className="text-gray-600">[{e.timestamp ? new Date(e.timestamp).toLocaleTimeString() : "--:--:--"}]</span>{" "}
                 <span className={COLOR[e.event_type] || "text-gray-400"}>{e.event_type}</span>{" "}
@@ -204,7 +207,7 @@ export default function CommunicationPage() {
                 <span className="text-gray-400">{e.description}</span>
               </div>
             ))}
-            {events.length === 0 && <div className="text-gray-500">No traffic yet — start the simulation or place a delivery.</div>}
+            {visibleEvents.length === 0 && <div className="text-gray-500">No matching events.</div>}
           </div>
         </Panel>
       </div>

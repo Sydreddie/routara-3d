@@ -1,0 +1,76 @@
+# Files in the ROUTARA checkpoint
+
+Relative to Sydreddie/routara-3d main at 91cb605. M marks a modified file and A marks a new one.
+
+```
+A	CAMERA_FIXES.md
+A	CHANGELOG.md
+A	DESIGN_REFERENCES.md
+A	FUNCTIONALITY_MATRIX.md
+A	PROGRESS.md
+A	ROUTARA_AUDIT.md
+A	RUN_LOCAL.md
+A	SCREENSHOTS.md
+A	TEST_REPORT.md
+M	backend/app/agents/robot_agent.py
+M	backend/app/main.py
+M	backend/app/services/simulation_engine.py
+A	backend/app/tests/test_controls.py
+M	backend/app/tests/test_simulation.py
+A	backend/demo.py
+A	backend/requirements-test.txt
+A	docs/screenshots/after/analytics.jpg
+A	docs/screenshots/after/communication.jpg
+A	docs/screenshots/after/coordination.jpg
+A	docs/screenshots/after/delivery.jpg
+A	docs/screenshots/after/failure.jpg
+A	docs/screenshots/after/fleet.jpg
+A	docs/screenshots/after/logs.jpg
+A	docs/screenshots/after/overview.jpg
+A	docs/screenshots/after/scenario.jpg
+A	docs/screenshots/after/settings.jpg
+A	docs/screenshots/after/tasks.jpg
+A	docs/screenshots/after/three.jpg
+A	docs/screenshots/after/top.jpg
+A	docs/screenshots/after/warehouse.jpg
+A	docs/screenshots/before/analytics.jpg
+A	docs/screenshots/before/communication.jpg
+A	docs/screenshots/before/coordination.jpg
+A	docs/screenshots/before/delivery.jpg
+A	docs/screenshots/before/failure.jpg
+A	docs/screenshots/before/fleet.jpg
+A	docs/screenshots/before/logs.jpg
+A	docs/screenshots/before/overview.jpg
+A	docs/screenshots/before/scenario.jpg
+A	docs/screenshots/before/settings.jpg
+A	docs/screenshots/before/tasks.jpg
+A	docs/screenshots/before/three.jpg
+A	docs/screenshots/before/top.jpg
+A	docs/screenshots/before/warehouse.jpg
+M	frontend/src/App.tsx
+M	frontend/src/components/Sidebar.tsx
+M	frontend/src/components/Topbar.tsx
+M	frontend/src/components/ui.tsx
+M	frontend/src/index.css
+M	frontend/src/pages/AnalyticsPage.tsx
+M	frontend/src/pages/CommunicationPage.tsx
+M	frontend/src/pages/CoordinationPage.tsx
+M	frontend/src/pages/DeliveryPage.tsx
+M	frontend/src/pages/FailureLabPage.tsx
+M	frontend/src/pages/FleetPage.tsx
+M	frontend/src/pages/LogsPage.tsx
+M	frontend/src/pages/OverviewPage.tsx
+M	frontend/src/pages/ScenarioPage.tsx
+M	frontend/src/pages/SettingsPage.tsx
+M	frontend/src/pages/TasksPage.tsx
+M	frontend/src/pages/WarehousePage.tsx
+M	frontend/src/store/simulation.ts
+M	frontend/src/warehouse/CameraButtons.tsx
+M	frontend/src/warehouse/Warehouse2D.tsx
+M	frontend/src/warehouse/WarehouseScene.tsx
+A	frontend/src/warehouse/framing.test.ts
+A	frontend/src/warehouse/framing.ts
+M	frontend/tailwind.config.js
+M	frontend/vercel.json
+A	MODIFIED_FILES.md
+```

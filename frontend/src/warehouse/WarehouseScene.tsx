@@ -16,6 +16,7 @@ import type { Robot } from "@/types"
 import { listLocations } from "@/services/api"
 import { CHARGING_STATIONS, LAYOUT_ZONES, RACK_BLOCKS, SUPPORT_COLUMNS } from "@/warehouse/layout2d"
 import type { WarehouseDestination } from "@/warehouse/Warehouse2D"
+import { frameDistance } from "./framing"
 import { CAMERA_EVENT } from "@/warehouse/camera"
 import { FLEET_IDS, robotColor, robotStatusColor } from "@/lib/robotVisuals"
 
@@ -401,31 +402,10 @@ function CeilingAndLights() {
   ]
   return (
     <group>
-      {/* Trusses */}
-      {[-18, -6, 6, 18].map((z, i) => (
-        <mesh key={`t-${i}`} position={[0, 9.9, z]} castShadow>
-          <boxGeometry args={[WAREHOUSE_SIZE, 0.45, 0.6]} />
-          <primitive object={matSteelDark} attach="material" />
-        </mesh>
-      ))}
-      {[-24, -12, 0, 12, 24].map((x, i) => (
-        <mesh key={`tr-${i}`} position={[x, 10.2, 0]}>
-          <boxGeometry args={[0.35, 0.3, WAREHOUSE_SIZE]} />
-          <primitive object={matSteelDark} attach="material" />
-        </mesh>
-      ))}
-
+      {/* Open roof keeps the operations view unobstructed. */}
       {/* High-bay fixtures + their light */}
       {lights.map(([x, z], i) => (
         <group key={`lamp-${i}`} position={[x, 9.4, z]}>
-          <mesh>
-            <boxGeometry args={[2.6, 0.18, 0.9]} />
-            <primitive object={matSteelDark} attach="material" />
-          </mesh>
-          <mesh position={[0, -0.12, 0]}>
-            <boxGeometry args={[2.4, 0.08, 0.7]} />
-            <meshStandardMaterial color={0xffffff} emissive={0xffffff} emissiveIntensity={2.2} />
-          </mesh>
           <spotLight
             position={[0, -0.4, 0]}
             angle={0.85}
@@ -601,7 +581,7 @@ function RobotModel({
         position={[0, 0.95, 0]}
         onClick={(e) => {
           e.stopPropagation()
-          onSelect(robot.robot_id)
+          if (e.delta < 5) onSelect(robot.robot_id)
         }}
         onPointerOver={(e) => {
           e.stopPropagation()
@@ -846,9 +826,6 @@ function WarehouseDetails() {
 }
 
 // ---------- Camera controls ----------
-// Drag and scroll both orbit a full 360°; the on-screen buttons drive the same
-// rig so the view can never get stuck in a front-only angle. Ctrl/⌘ + scroll
-// dollies in/out.
 // The scene runs in R3F's demand mode. A single scheduler invalidates at ~30 fps
 // while the tab is visible. This replaces the old manual `advance()` loop, which
 // could conflict with R3F's own invalidation and leave the canvas frozen.
@@ -893,156 +870,117 @@ function FpsProbe({ enabled, onSample }: { enabled: boolean; onSample: (fps: num
 }
 
 function CameraRig({ robots, selectedRobotId }: { robots: Robot[]; selectedRobotId: string | null }) {
-  const { camera, gl, controls, size } = useThree()
-  const auto = useRef(false)
-  const mode = useRef<"free" | "cinematic" | "isometric" | "top" | "follow">("free")
-  const desiredPos = useRef<THREE.Vector3 | null>(null)
-  const desiredTarget = useRef<THREE.Vector3 | null>(null)
-  const followOffset = useRef<THREE.Vector3 | null>(null)
-  // Live props are kept in refs so the global camera-command listener is
-  // registered exactly once instead of being torn down on every telemetry tick.
-  const robotsRef = useRef(robots)
-  const selectedRef = useRef(selectedRobotId)
-  robotsRef.current = robots
-  selectedRef.current = selectedRobotId
+  const { camera, controls, size, gl } = useThree()
+  const orbit = controls as unknown as { target: THREE.Vector3; update(): void; maxDistance: number; enableDamping: boolean } | null
+  const mode = useRef("reset")
+  const transitioning = useRef(false)
+  const first = useRef(true)
+  const goal = useMemo(() => new THREE.Spherical(), [])
+  const current = useMemo(() => new THREE.Spherical(), [])
+  const focus = useMemo(() => new THREE.Vector3(), [])
+  const offset = useMemo(() => new THREE.Vector3(), [])
 
-  const anyControls = controls as unknown as { target?: THREE.Vector3; update?: () => void } | null
-  const overviewScale = Math.max(1, 1.05 * size.height / Math.max(size.width, 1))
+  const command = useCallback((action: string) => {
+    if (!orbit) return
+    if (action === "auto") action = mode.current === "cinematic" ? "free" : "cinematic"
+    // Flush residual damping before writing a new preset.
+    if (action !== "free") {
+      orbit.enableDamping = false
+      orbit.update()
+      orbit.enableDamping = true
+    }
+    const preset = ["top","isometric","reset","cinematic"].includes(action)
+    const next = preset || action === "follow" ? action : "free"
+    mode.current = next
+    window.dispatchEvent(new CustomEvent("routara-mode", {detail: next === "reset" ? "free" : next}))
+    transitioning.current = action !== "free"
+    if (!transitioning.current) return
+    goal.setFromVector3(offset.copy(camera.position).sub(orbit.target))
+    focus.copy(orbit.target)
+    if (preset) {
+      focus.set(0,0,0)
+      goal.theta = action === "isometric" ? Math.PI/4 : 0
+      goal.phi = action === "top" ? 0.0001 : action === "isometric" ? Math.acos(1/Math.sqrt(3)) : 0.54
+      goal.radius = frameDistance(WAREHOUSE_SIZE, WAREHOUSE_DEPTH, 6,
+        (camera as THREE.PerspectiveCamera).fov, size.width / size.height, goal.phi, goal.theta)
+      if (action === "cinematic") goal.radius *= 1.35
+      orbit.maxDistance = Math.max(200, goal.radius * 1.7)
+    } else if (action === "follow") {
+      goal.radius = 24
+      goal.phi = 0.77
+    } else {
+      if (action === "left") goal.theta -= Math.PI/8
+      if (action === "right") goal.theta += Math.PI/8
+      if (action === "up") goal.phi -= 0.15
+      if (action === "down") goal.phi += 0.15
+      if (action === "zoomIn") goal.radius *= 0.8
+      if (action === "zoomOut") goal.radius *= 1.25
+      goal.radius = THREE.MathUtils.clamp(goal.radius, 14, orbit.maxDistance)
+      goal.phi = THREE.MathUtils.clamp(goal.phi, 0.0001, 1.13)
+    }
+  }, [camera, orbit, focus, offset, goal, size.width, size.height])
 
   useLayoutEffect(() => {
-    if (!anyControls?.target) return
-    anyControls.target.set(0, 0, 0)
-    camera.position.set(0, 105 * overviewScale, 68 * overviewScale)
-    camera.lookAt(anyControls.target)
-    anyControls.update?.()
-  }, [anyControls, camera, overviewScale])
-
-  const orbit = useCallback(
-    (dTheta: number, dPhi: number, zoomFactor = 1) => {
-      const target = anyControls?.target ? anyControls.target.clone() : new THREE.Vector3(0, 1, 10)
-      const offset = camera.position.clone().sub(target)
-      const sph = new THREE.Spherical().setFromVector3(offset)
-      sph.theta += dTheta
-      sph.phi = THREE.MathUtils.clamp(sph.phi + dPhi, 0.12, 1.5)
-      offset.setFromSpherical(sph)
-      if (zoomFactor !== 1) offset.setLength(THREE.MathUtils.clamp(offset.length() * zoomFactor, 14, 400))
-      camera.position.copy(target).add(offset)
-      camera.lookAt(target)
-      anyControls?.update?.()
-    },
-    [camera, anyControls]
-  )
-
-  const glideTo = useCallback((position: THREE.Vector3, target: THREE.Vector3) => {
-    desiredPos.current = position
-    desiredTarget.current = target
-    transitioning.current = true
-  }, [])
+    if (!orbit || !size.width || !size.height) return
+    if (mode.current !== "free" && mode.current !== "follow") command(mode.current)
+    if (first.current) {
+      first.current = false
+      camera.position.setFromSpherical(goal)
+      orbit.update()
+    }
+  }, [command, orbit, camera, goal, size.width, size.height])
 
   useEffect(() => {
-    const el = gl.domElement
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault()
-      mode.current = "free"
-      if (e.ctrlKey || e.metaKey) {
-        orbit(0, 0, 1 + Math.sign(e.deltaY) * 0.12)
-      } else {
-        orbit(-e.deltaY * 0.0028, e.deltaX * 0.0028)
-      }
+    const handle = (e: Event) => command((e as CustomEvent).detail.action)
+    const surface = gl.domElement
+    const abort = new AbortController()
+    const opts = { signal: abort.signal, capture: true }
+    let down: PointerEvent | undefined
+    const interrupt = () => {
+      down = undefined
+      if (mode.current !== "free" || transitioning.current) command("free")
     }
-    el.addEventListener("wheel", onWheel, { passive: false })
-    return () => el.removeEventListener("wheel", onWheel)
-  }, [gl, orbit])
-
-  const transitioning = useRef(false)
-
-  useEffect(() => {
-    const onCommand = (event: Event) => {
-      const action = (event as CustomEvent<{ action: string }>).detail?.action
-      if (!action) return
-      if (["left", "right", "up", "down", "zoomIn", "zoomOut"].includes(action)) {
-        mode.current = "free"
-        transitioning.current = false
-        if (action === "left") orbit(-0.42, 0)
-        else if (action === "right") orbit(0.42, 0)
-        else if (action === "up") orbit(0, -0.16)
-        else if (action === "down") orbit(0, 0.16)
-        else if (action === "zoomIn") orbit(0, 0, 0.85)
-        else if (action === "zoomOut") orbit(0, 0, 1.18)
-        return
-      }
-      if (action === "auto") {
-        auto.current = !auto.current
-        return
-      }
-      if (action === "cinematic") {
-        auto.current = true
-        mode.current = "cinematic"
-        glideTo(new THREE.Vector3(34, 28, 46), new THREE.Vector3(0, 1, 10))
-      } else if (action === "isometric") {
-        auto.current = false
-        mode.current = "isometric"
-        glideTo(new THREE.Vector3(85, 95, 85).multiplyScalar(overviewScale), new THREE.Vector3())
-      } else if (action === "top") {
-        auto.current = false
-        mode.current = "top"
-        glideTo(new THREE.Vector3(0, 100, 12).multiplyScalar(overviewScale), new THREE.Vector3())
-      } else if (action === "follow") {
-        auto.current = false
-        mode.current = "follow"
-        transitioning.current = false
-        const robot = robotsRef.current.find((r) => r.robot_id === selectedRef.current) || robotsRef.current[0]
-        if (robot && anyControls?.target) {
-          const target = new THREE.Vector3(robot.x, 0.8, robot.z)
-          const offset = camera.position.clone().sub(anyControls.target)
-          offset.setLength(20)
-          followOffset.current = offset
-          anyControls.target.copy(target)
-        }
-      } else if (action === "free") {
-        auto.current = false
-        mode.current = "free"
-        transitioning.current = false
-      } else if (action === "reset") {
-        auto.current = false
-        mode.current = "free"
-        transitioning.current = false
-        glideTo(new THREE.Vector3(0, 105, 68).multiplyScalar(overviewScale), new THREE.Vector3())
-      }
+    surface.addEventListener("pointerdown", e => { down = e }, opts)
+    surface.addEventListener("pointermove", e => {
+      if (down && e.buttons && Math.hypot(e.clientX-down.clientX,e.clientY-down.clientY) >= 5) interrupt()
+    }, opts)
+    for (const event of ["pointercancel","pointerup","lostpointercapture"]) {
+      surface.addEventListener(event, () => { down = undefined }, opts)
     }
-    window.addEventListener(CAMERA_EVENT, onCommand)
-    return () => window.removeEventListener(CAMERA_EVENT, onCommand)
-  }, [camera, anyControls, orbit, glideTo, overviewScale])
+    surface.addEventListener("wheel",interrupt,{...opts,passive:true})
+    window.addEventListener(CAMERA_EVENT, handle, opts)
+    return () => abort.abort()
+  }, [command,gl])
 
-  useFrame((_, delta) => {
-    const dt = Math.min(delta, 0.1)
-    if (mode.current === "follow") {
-      const robot = robotsRef.current.find((r) => r.robot_id === selectedRef.current) || robotsRef.current[0]
-      if (robot && anyControls?.target) {
-        const target = new THREE.Vector3(robot.x, 0.8, robot.z)
-        anyControls.target.lerp(target, Math.min(1, dt * 3.5))
-        const baseOffset = followOffset.current ||
-          camera.position.clone().sub(anyControls.target).setLength(20)
-        const desired = anyControls.target.clone().add(baseOffset)
-        camera.position.lerp(desired, Math.min(1, dt * 3.0))
-        camera.lookAt(anyControls.target)
-        anyControls.update?.()
-      }
-      return
+  useFrame((_, dt) => {
+    if (!orbit) return
+    const t = orbit.target
+    offset.copy(camera.position).sub(t)
+    t.set(THREE.MathUtils.clamp(t.x,-45,45),0,THREE.MathUtils.clamp(t.z,-30,30))
+    camera.position.copy(t).add(offset)
+    if (!transitioning.current) return
+    const step = Math.min(dt,0.08)
+    const follow = mode.current === "follow"
+    if (follow) {
+      const robot = robots.find(r => r.robot_id === selectedRobotId)
+      if (!robot) return command("free")
+      focus.set(robot.x,0,robot.z)
     }
-    if (transitioning.current && desiredPos.current && desiredTarget.current && anyControls?.target) {
-      camera.position.lerp(desiredPos.current, Math.min(1, dt * 2.8))
-      anyControls.target.lerp(desiredTarget.current, Math.min(1, dt * 2.8))
-      camera.lookAt(anyControls.target)
-      anyControls.update?.()
-      if (camera.position.distanceTo(desiredPos.current) < 0.25 &&
-          anyControls.target.distanceTo(desiredTarget.current) < 0.25) {
-        transitioning.current = false
-      }
+    const alpha = 1 - Math.exp(-step * (follow ? 5 : 8))
+    current.setFromVector3(offset)
+    if (mode.current === "cinematic") goal.theta += step * 0.14
+    const diff = goal.theta - current.theta
+    current.theta += Math.atan2(Math.sin(diff), Math.cos(diff)) * alpha
+    current.phi += (goal.phi - current.phi) * alpha
+    current.radius += (goal.radius - current.radius) * alpha
+    t.lerp(focus, alpha)
+    camera.position.setFromSpherical(current).add(t)
+    orbit.update()
+    if (!follow && mode.current !== "cinematic" && t.distanceToSquared(focus)<1e-6 &&
+        offset.setFromSpherical(goal).add(focus).distanceToSquared(camera.position)<1e-5) {
+      transitioning.current = false
     }
-    if (auto.current) orbit(dt * 0.55, 0)
-  })
-
+  }, -0.5)
   return null
 }
 
@@ -1060,7 +998,7 @@ const StaticEnvironment = memo(function StaticEnvironment({
       <color attach="background" args={["#070b0e"]} />
       <fog attach="fog" args={["#070b0e", 180, 380]} />
 
-      <ambientLight intensity={0.85} color={0x9fb6c6} />
+      <ambientLight intensity={1.45} color={0xe2e7eb} />
       <hemisphereLight intensity={0.95} color={0xa8cfe4} groundColor={0x14181c} />
       <directionalLight
         position={[-26, 34, 20]}
@@ -1112,6 +1050,37 @@ const StaticEnvironment = memo(function StaticEnvironment({
   )
 })
 
+// Measure only after camera or selection changes. Batch DOM reads before writes
+// so the marker layer does not force layout separately for every shelf.
+function MarkerLayout() {
+  const last = useMemo(()=>new THREE.Matrix4(),[])
+  const previous = useRef("")
+  const sample = useRef(0)
+  useFrame(({camera,events,gl,clock,size})=>{
+    if (clock.elapsedTime < sample.current) return
+    sample.current = clock.elapsedTime + 0.09
+    const root = events.connected instanceof HTMLElement ? events.connected : gl.domElement.parentElement
+    if (!root) return
+    const nodes = Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-location]"))
+    if (!nodes.length) return
+    const key = size.width+"/"+size.height+"/"+nodes.map(n=>n.ariaPressed).join(",")
+    if (key===previous.current && last.equals(camera.matrixWorld)) return
+    previous.current = key
+    last.copy(camera.matrixWorld)
+    nodes.sort((a,b)=>Number(b.ariaPressed==="true")-Number(a.ariaPressed==="true"))
+    const bounds = nodes.map(n=>n.getBoundingClientRect())
+    const used: DOMRect[] = []
+    nodes.forEach((node,i)=>{
+      const box = bounds[i]
+      const overlap = used.some(r=>r.left<box.right+2 && r.right>box.left-2 && r.top<box.bottom+2 && r.bottom>box.top-2)
+      const hide = overlap && node.ariaPressed!=="true" && node!==document.activeElement
+      node.style.visibility = hide ? "hidden" : ""
+      if (!hide) used.push(box)
+    })
+  })
+  return null
+}
+
 function Scene({
   robots,
   showPaths,
@@ -1132,8 +1101,9 @@ function Scene({
   return (
     <>
       <StaticEnvironment zones={zones} />
+      {selection && <MarkerLayout />}
 
-      {robots.map((r) => (
+      {showPaths && robots.map((r) => (
         <RobotPath key={`path-${r.robot_id}`} robot={r} showPaths={showPaths} />
       ))}
       {robots.map((r) => (
@@ -1155,10 +1125,15 @@ function Scene({
             (rack.rect.colMin + rack.rect.colMax) / 2) : location
           return (
             <Html key={`${kind}-${id}`} position={[anchor.x, rack ? 5.5 : 0.7, anchor.z]} center zIndexRange={[10, 1]}>
-              <button type="button" aria-label={`Select ${kind} ${location.label}`} aria-pressed={selected}
+              <button data-location={kind} type="button" aria-label={`Select ${kind} ${location.label}`} aria-pressed={selected}
                 title={location.label}
-                className={`whitespace-nowrap rounded border px-2 py-1 text-xs font-semibold hover:bg-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-yellow-300 ${selected ? "border-white bg-cyan-800 text-white" : kind === "pickup" ? "border-amber-400 bg-slate-950 text-amber-300" : "border-cyan-400 bg-slate-950 text-cyan-300"}`}
-                onClick={() => selection.pick(kind, location)}>
+                className={`whitespace-nowrap rounded border px-1 py-0.5 text-[10px] font-semibold hover:bg-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-yellow-300 ${selected ? "border-white bg-cyan-800 text-white" : kind === "pickup" ? "border-amber-400 bg-slate-950 text-amber-300" : "border-cyan-400 bg-slate-950 text-cyan-300"}`}
+                onPointerDown={e => { e.currentTarget.dataset.start = e.clientX + "," + e.clientY }}
+                onPointerCancel={e => { delete e.currentTarget.dataset.start }}
+                onClick={e => {
+                  const [x,y] = (e.currentTarget.dataset.start || "").split(",").map(Number)
+                  if (!e.detail || Math.hypot(e.clientX-x, e.clientY-y) < 5) selection.pick(kind, location)
+                }}>
                 {(location.short_label || location.label).replace(/^Storage Rack /, "").replace("DELIVERY-ZONE-", "DZ-")}
               </button>
             </Html>
@@ -1323,7 +1298,7 @@ export default function InteractiveWarehouse({
   const [fatal, setFatal] = useState<string | null>(null)
   const [sceneKey, setSceneKey] = useState(0)
   const [fps, setFps] = useState<number | null>(null)
-  const devMode = import.meta.env.DEV
+  const devMode = import.meta.env.DEV && new URLSearchParams(location.search).has("fps")
 
   const retryScene = useCallback(() => {
     setFatal(null)
@@ -1366,11 +1341,11 @@ export default function InteractiveWarehouse({
           frameloop="demand"
           dpr={[1, 1.35]}
           performance={{ min: 0.5 }}
-          camera={{ position: [0, 105, 68], fov: 58, near: 0.1, far: 480 }}
+          camera={{ position: [0, 105, 68], fov: 58, near: 0.1, far: 1500 }}
           gl={{ antialias: true, powerPreference: "high-performance" }}
           onCreated={({ gl }) => {
             gl.toneMapping = THREE.ACESFilmicToneMapping
-            gl.toneMappingExposure = 1.05
+            gl.toneMappingExposure = 1.25
             gl.shadowMap.type = THREE.PCFSoftShadowMap
             gl.domElement.addEventListener("webglcontextlost", (event) => {
               // Do not let the browser silently freeze on a dead drawing buffer.
@@ -1381,15 +1356,16 @@ export default function InteractiveWarehouse({
         >
           <OrbitControls
             makeDefault
-            target={[0, 0, 0]}
+
+            screenSpacePanning={false}
             enablePan
             enableZoom
             enableRotate
-            rotateSpeed={0.8}
+            rotateSpeed={0.55}
             minDistance={14}
             maxDistance={400}
-            maxPolarAngle={1.5}
-            minPolarAngle={0.12}
+            maxPolarAngle={1.13}
+            minPolarAngle={0.0001}
             dampingFactor={0.08}
             enableDamping
           />

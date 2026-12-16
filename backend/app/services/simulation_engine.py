@@ -390,18 +390,30 @@ class SimulationEngine:
                 "distance": float(self.total_distance),
                 "energy": float(self.total_energy),
             }
-        # Hydrate agents from DB (authoritative robot registry)
-        self._load_robots_from_db()
+            # Rebuilding agents here discards active routes while tasks keep
+            # their owners. Only rehydrate an empty, stationary fleet.
+            if not self.tasks and not any(a.current_task_id or a.route for a in self.agents.values()):
+                self._load_robots_from_db()
         if self._thread is None or not self._thread.is_alive():
             self._thread = threading.Thread(target=self._run_loop, daemon=True)
             self._thread.start()
 
     def pause(self) -> None:
         with self._lock:
+            if not self.paused:
+                self._pause_started = time.time()
             self.paused = True
 
     def resume(self) -> None:
         with self._lock:
+            if self.paused:
+                now = time.time()
+                start = getattr(self, "_pause_started", now)
+                for agent in self.agents.values():
+                    agent.state_entered_at += now - max(start, agent.state_entered_at)
+                    agent.last_heartbeat += now - max(start, agent.last_heartbeat)
+                for action in self._scheduled_actions:
+                    action["at"] += now - start
             self.paused = False
 
     def stop(self) -> None:
@@ -573,7 +585,6 @@ class SimulationEngine:
                 "pickup_col": None,
                 "pickup_x": None,
                 "pickup_z": None,
-                "pickup_rack_id": None,
                 "pickup_level": None,
                 "item_id": delivery.get("item_id"),
                 "assigned_robot_id": None,
@@ -651,25 +662,22 @@ class SimulationEngine:
         """Find best inventory location for the cargo. Returns pickup details or None."""
         db = SessionLocal()
         try:
-            # Operator selected a specific product: honour it when it still has
-            # enough stock, otherwise fall through to the normal allocation.
-            requested_rack = task.get("pickup_rack_id")
-            if requested_rack:
-                item = db.query(InventoryItem).filter(
-                    InventoryItem.rack_id == requested_rack,
-                    InventoryItem.available >= task["quantity"],
-                ).first()
-                if item is not None:
-                    return self._inventory_payload(item)
+            # Never substitute another SKU or rack for a specific request.
+            preferred = task.get("pickup_item_id") or task.get("item_id")
+            rack = task.get("pickup_rack_id")
+            if not preferred and not rack:
+                preferred = task.get("pickup_location_id")
+            if preferred or rack:
+                query = db.query(InventoryItem)
+                if preferred:
+                    query = query.filter(InventoryItem.item_id == preferred)
+                if rack:
+                    query = query.filter(InventoryItem.rack_id == rack)
+                if not task.get("stock_deducted"):
+                    query = query.filter(InventoryItem.available >= task["quantity"])
+                item = query.first()
+                return self._inventory_payload(item) if item else None
 
-            preferred_id = task.get("pickup_item_id") or task.get("pickup_location_id") or task.get("item_id")
-            if preferred_id:
-                item = db.query(InventoryItem).filter(
-                    InventoryItem.item_id == preferred_id,
-                    InventoryItem.available >= task["quantity"],
-                ).first()
-                if item is not None:
-                    return self._inventory_payload(item)
             items = db.query(InventoryItem).filter(
                 InventoryItem.available >= task["quantity"],
                 InventoryItem.category == task.get("cargo_type", "package"),
@@ -1088,7 +1096,18 @@ class SimulationEngine:
         if task["status"] == "PICKING":
             if time.time() - agent.state_entered_at >= PICKUP_DWELL_SEC:
                 # deduct inventory
-                self._deduct_inventory(task)
+                if not self._deduct_inventory(task):
+                    task.update(status="WAITING_FOR_INVENTORY", waiting_for_inventory=True,
+                                assigned_robot_id=None, assigned_robot_ids=[], ownership=None,
+                                inventory_retry_at=time.time() + 2)
+                    agent.current_task_id = agent.cargo_id = None
+                    agent.cargo_quantity = 0
+                    agent.clear_route()
+                    agent.set_state("IDLE")
+                    self.reservation_table.release_all_for_robot(agent.robot_id)
+                    self._log_event("INVENTORY_UNAVAILABLE", task_id=task_id,
+                                    description="Stock unavailable at pickup. Order queued for retry.")
+                    return
                 agent.cargo_id = task["cargo_name"]
                 agent.cargo_quantity = task["quantity"]
                 task["package_collected_at"] = now_iso()
@@ -1166,7 +1185,9 @@ class SimulationEngine:
                              f"{pct}% en route to {goal}"),
             )
         # cell-level reservation check for target
+        previous_charge = agent.battery
         agent.consume_battery(step / CELL_SIZE, carrying_cargo=agent.cargo_id is not None)
+        self.total_energy += previous_charge - agent.battery
 
     def _complete_delivery(self, agent: RobotAgent) -> None:
         task_id = agent.current_task_id
@@ -1291,15 +1312,24 @@ class SimulationEngine:
                     break
         return False
 
-    def _deduct_inventory(self, task: Dict[str, Any]) -> None:
-        db = SessionLocal()
-        try:
-            item = db.query(InventoryItem).filter(InventoryItem.item_id == task.get("item_id")).first()
-            if item:
-                item.available = max(0, item.available - task["quantity"])
-                db.commit()
-        finally:
-            db.close()
+    def _deduct_inventory(self, task: Dict[str, Any]) -> bool:
+        """Commit a pickup once, including when an order is reassigned."""
+        if task.get("stock_deducted"):
+            return True
+        with SessionLocal() as db:
+            item_id = task.get("item_id")
+            qty = task["quantity"]
+            changed = db.query(InventoryItem).filter(
+                InventoryItem.item_id == item_id, InventoryItem.available >= qty,
+            ).update({InventoryItem.available: InventoryItem.available - qty})
+            if not changed:
+                return False
+            remaining = db.query(InventoryItem.available).filter_by(item_id=item_id).scalar()
+            db.commit()
+            task["stock_deducted"] = True
+            if item_id in self.inventory:
+                self.inventory[item_id]["available"] = remaining
+            return True
 
     # ---------------- deadlock detection ----------------
     def _detect_deadlocks(self) -> None:
@@ -1409,13 +1439,17 @@ class SimulationEngine:
             if not agent or agent.state in ("OFFLINE", "FAILED"):
                 return False
             self.failure_injected_at = time.time()
+            self.failure_detected_at = self.last_recovery_at = self.recovery_complete_time = None
+            self._failure_robot = robot_id
             agent.set_state("FAILED")
+            agent.comm_mode = "online"
             agent.communication_status = "offline"
             agent.health = "failed"
             self.reservation_table.release_all_for_robot(robot_id)
             # if robot holds a task, requeue it
-            if agent.current_task_id and agent.current_task_id in self.tasks:
+            if agent.current_task_id and agent.current_task_id in self.tasks and self.tasks[agent.current_task_id]["status"] not in ("COMPLETED", "CANCELLED"):
                 task = self.tasks[agent.current_task_id]
+                task.update(assigned_robot_ids=[], ownership=None)
                 task["last_robot_id"] = robot_id
                 task["status"] = "PENDING"
                 task["assigned_robot_id"] = None
@@ -1423,21 +1457,28 @@ class SimulationEngine:
                 self.interrupted_task_ids.add(task["task_id"])
                 self._log_event("TASK_REDISTRIBUTED", robot_id=robot_id, task_id=task["task_id"],
                                 description=f"{robot_id} failed mid-task; {task['task_id']} released for re-bidding")
-            self._log_event("ROBOT_FAILURE_INJECTED", robot_id=robot_id,
+            agent.current_task_id = None
+            agent.cargo_id = None
+            agent.cargo_quantity = 0
+            agent.actual_speed = 0.0
+            agent.clear_route()
+            self._log_event("ROBOT_FAILURE_INJECTED", robot_id=robot_id, severity="error",
                             description=f"Failure injected into {robot_id}")
             return True
 
     def recover_robot(self, robot_id: str) -> bool:
         with self._lock:
             agent = self.agents.get(robot_id)
-            if not agent:
+            if not agent or agent.state not in ("FAILED", "OFFLINE"):
                 return False
+            agent.comm_mode = "online"
             agent.set_state("IDLE")
             agent.communication_status = "online"
             agent.health = "healthy"
             agent.battery = max(agent.battery, 30.0)
             agent.heartbeat()
-            self.last_recovery_at = time.time()
+            if getattr(self, "_failure_robot", None) == robot_id:
+                self.last_recovery_at = time.time()
             self._log_event("ROBOT_RECOVERED", robot_id=robot_id,
                             description=f"{robot_id} recovered and returned to IDLE")
             return True
@@ -1478,12 +1519,17 @@ class SimulationEngine:
             if not agent:
                 return False
             mode = mode.lower()
+            if (agent.state == "FAILED" and agent.comm_mode != "offline") or mode not in {"online", "offline", "delayed", "lossy"}:
+                return False
+            if agent.state in ("OFFLINE","FAILED") and mode in ("delayed", "lossy"):
+                agent.set_state("IDLE")
+                agent.heartbeat()
             agent.comm_mode = mode
             if mode == "offline":
                 agent.communication_status = "offline"
                 agent.health = "unreachable"
                 agent.latency_ms = 999.0
-                if agent.current_task_id and agent.current_task_id in self.tasks:
+                if agent.current_task_id and agent.current_task_id in self.tasks and self.tasks[agent.current_task_id]["status"] not in ("COMPLETED", "CANCELLED"):
                     task = self.tasks[agent.current_task_id]
                     task["last_robot_id"] = robot_id
                     task["status"] = "PENDING"
@@ -1519,7 +1565,8 @@ class SimulationEngine:
                 agent.health = "healthy"
                 agent.latency_ms = 0.0
                 if was_offline:
-                    agent.set_state("IDLE")
+                    if agent.state in ("OFFLINE","FAILED"):
+                        agent.set_state("IDLE")
                     agent.heartbeat()
                     self.last_recovery_at = time.time()
                     self._log_event("COMMUNICATION_RESTORED", robot_id=robot_id,
@@ -1545,8 +1592,8 @@ class SimulationEngine:
                 "latency_ms": a.latency_ms,
                 "reliability": round((total - a.messages_failed) / total, 3),
             })
-        total = self.network_received + self.network_failed
-        reliability = (self.network_received / total) if total else 1.0
+        total = self.network_sent
+        reliability = (total - self.network_failed) / total if total else 1.0
         online = sum(1 for a in self.agents.values() if a.communication_status == "online")
         return {
             "agents": agents,
@@ -2253,6 +2300,10 @@ class SimulationEngine:
             "total_requests": len(tasks),
             "completed_deliveries": sum(1 for t in tasks if t["status"] == "COMPLETED"),
             "pending_deliveries": sum(1 for t in tasks if t["status"] in ("PENDING", "BIDDING", "WAITING_FOR_INVENTORY")),
+            "cancelled_count": sum(1 for t in tasks if t["status"] == "CANCELLED"),
+            "failed_count": sum(1 for t in tasks if t["status"] == "FAILED"),
+            "active_count": sum(1 for t in tasks if t["status"] not in
+                                ("FAILED", "CANCELLED", "COMPLETED", "PENDING", "BIDDING", "WAITING_FOR_INVENTORY")),
             "failed_deliveries": sum(1 for t in tasks if t["status"] in ("FAILED", "CANCELLED")),
             "robot_utilization": round(utilization, 1),
             "network_reliability": round(network["reliability"] * 100.0, 1),
@@ -2432,9 +2483,12 @@ class SimulationEngine:
         while self.running:
             now = time.time()
             elapsed = now - last
-            if not self.paused and elapsed >= DT:
+            if self.paused:
+                last = now
+            elif elapsed >= DT:
                 with self._lock:
-                    self._tick(elapsed)
+                    if self.running and not self.paused:
+                        self._tick(elapsed)
                 last = now
             time.sleep(0.005)
 
@@ -2521,14 +2575,17 @@ class SimulationEngine:
             agent = self.agents.get(robot_id)
             if agent is not None:
                 agent.messages_sent += 1
-                if agent.comm_mode == "lossy" and agent.messages_sent % 3 == 0:
+                dropped = agent.communication_status == "offline" or (
+                    agent.comm_mode == "lossy" and agent.messages_sent % 3 == 0
+                )
+                if dropped:
                     agent.messages_failed += 1
                     self.network_failed += 1
                 elif agent.comm_mode == "delayed":
                     agent.messages_delayed += 1
                     self.network_delayed += 1
                 for other in self.agents.values():
-                    if other.robot_id == robot_id:
+                    if dropped or other.robot_id == robot_id:
                         continue
                     if other.communication_status in ("online", "delayed", "lossy"):
                         other.messages_received += 1

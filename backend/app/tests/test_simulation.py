@@ -8,22 +8,20 @@ import sys, os, time
 import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-DB_FILE = os.path.join(os.path.dirname(__file__), "..", "..", "data", "routara.db")
-
-
 @pytest.fixture(autouse=True)
-def fresh_db():
-    """Give every test a brand-new SQLite database for full isolation."""
-    from app.database import engine as _sa_engine
-    _sa_engine.dispose()
-    for f in (DB_FILE, DB_FILE + "-wal", DB_FILE + "-shm"):
-        try:
-            if os.path.exists(f):
-                os.remove(f)
-        except PermissionError:
-            pass
-    yield
-    _sa_engine.dispose()
+def fresh_db(tmp_path, monkeypatch):
+    """Isolate each test without touching the user's warehouse database."""
+    from sqlalchemy import create_engine
+    from app import database
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
+    original = database.engine
+    monkeypatch.setattr(database, "engine", engine)
+    database.SessionLocal.configure(bind=engine)
+    try:
+        yield
+    finally:
+        database.SessionLocal.configure(bind=original)
+        engine.dispose()
 
 
 from app.simulation.grid import WarehouseGrid
@@ -1020,3 +1018,70 @@ if __name__ == "__main__":
     test_decentralized_agent_failure_redistributes_task()
     test_metrics_shape()
     print("ALL BACKEND TESTS PASSED")
+
+
+def test_failed_agent_releases_work_before_recovery():
+    eng = _fleet_engine("DECENTRALIZED")
+    task_id = _place_single_order(eng)
+    for _ in range(3):
+        eng._process_pending_tasks()
+    old = eng.tasks[task_id]["assigned_robot_id"]
+    agent = eng.agents[old]
+    assert not eng.recover_robot(old)
+    assert eng.inject_robot_failure(old)
+    assert agent.current_task_id is None and not agent.route
+    assert agent.cargo_id is None and agent.actual_speed == 0
+    for _ in range(3):
+        eng._process_pending_tasks()
+    new = eng.tasks[task_id]["assigned_robot_id"]
+    assert new and new != old
+    assert eng.recover_robot(old)
+    assert agent.current_task_id is None and agent.state == "IDLE"
+    assert eng.agents[new].current_task_id == task_id
+    assert eng.inject_robot_failure(old)
+    assert eng.get_metrics()["recovery_time_ms"] == 0
+
+
+def test_pickup_snapshot_is_atomic_and_idempotent():
+    eng = _fleet_engine("DECENTRALIZED")
+    item = next(iter(eng.inventory.values()))
+    before = item["available"]
+    order = {"quantity": before, "item_id": item["item_id"]}
+    assert eng._deduct_inventory(order)
+    assert item["available"] == 0
+    assert eng._deduct_inventory(order)
+    assert eng._lookup_inventory(order)
+    other = {"quantity": 1, "item_id": item["item_id"]}
+    assert eng._lookup_inventory(other) is None
+    assert not eng._deduct_inventory(other)
+
+
+def test_lossy_heartbeat_and_failed_broadcast():
+    eng = _fleet_engine("DECENTRALIZED")
+    robot = eng.agents["AMR-01"]
+    eng.set_communication(robot.robot_id, "lossy")
+    robot.heartbeat()
+    assert robot.communication_status == "lossy"
+    while robot.messages_sent % 3 != 2:
+        eng._log_event("PEER", robot_id=robot.robot_id)
+    before = eng.get_network_state()
+    eng._log_event("PEER", robot_id=robot.robot_id)
+    after = eng.get_network_state()
+    assert after["received"] == before["received"]
+    assert after["failed"] == before["failed"] + 1
+    assert after["reliability"] == round(1 - after["failed"]/after["sent"], 4)
+
+
+def test_mode_change_keeps_inflight_owner_and_route():
+    eng = _fleet_engine("DECENTRALIZED")
+    task = _place_single_order(eng)
+    eng._process_pending_tasks()
+    owner = eng.tasks[task]["assigned_robot_id"]
+    robot = eng.agents[owner]
+    try:
+        eng.start("CENTRALIZED")
+        assert eng.agents[owner] is robot
+        assert robot.current_task_id == task
+        assert robot.route
+    finally:
+        eng.stop()

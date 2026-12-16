@@ -54,6 +54,17 @@ const eventColor = (type: string) => {
 }
 
 export default function WarehousePage() {
+  const { fullscreen, toggleFullscreen } = useSimStore()
+  useEffect(() => {
+    if (!fullscreen) return
+    const exit = (e: KeyboardEvent) => { if (e.key === "Escape") toggleFullscreen() }
+    window.addEventListener("keydown", exit)
+    return () => {
+      window.removeEventListener("keydown", exit)
+      useSimStore.setState({ fullscreen: false })
+    }
+  }, [fullscreen, toggleFullscreen])
+  const [markers, setMarkers] = useState(true)
   const [view, setView] = useState<"2D" | "3D">("2D")
   const navigate = useNavigate()
   const {
@@ -159,6 +170,11 @@ export default function WarehousePage() {
       setError("Pick a delivery destination on the map or from the list.")
       return
     }
+    if (creating) return
+    if (deadline && !(Date.parse(deadline) > Date.now())) {
+      setError("Select a deadline in the future.")
+      return
+    }
     const parsedQuantity = Number(quantity)
     if (!Number.isInteger(parsedQuantity) || parsedQuantity < 1 || (product.available != null && parsedQuantity > product.available)) {
       setError(`Quantity must be a whole number between 1 and ${product.available}.`)
@@ -186,6 +202,10 @@ export default function WarehousePage() {
         item_id: product.item_id,
       })
       setTrackedTaskId(res.task_id)
+      if (sim && !sim.running) {
+        try { await (await import("@/services/api")).simStart(sim.mode) }
+        catch { setError("Delivery queued. Start the simulation to dispatch it.") }
+      }
     } catch (e: any) {
       setError(e?.message || "Failed to create delivery")
     } finally {
@@ -197,7 +217,7 @@ export default function WarehousePage() {
     <div className="h-full w-full flex flex-col overflow-auto bg-graphite">
       <div className="flex-1 flex flex-col lg:flex-row lg:min-h-0">
         {/* Map */}
-        <div className="flex-1 min-w-0 p-3 flex flex-col gap-2">
+        <div className={`min-w-0 p-3 flex flex-col gap-2 ${fullscreen ? "fixed inset-0 z-50 bg-graphite" : "flex-1"}`}>
           <div className="flex flex-wrap items-center gap-2">
             {(["2D", "3D"] as const).map((mode) => (
               <button type="button" key={mode} aria-pressed={view === mode} onClick={() => setView(mode)}
@@ -205,7 +225,10 @@ export default function WarehousePage() {
                 {mode} warehouse
               </button>
             ))}
-            <span className="text-sm text-gray-400">Select a pickup, then a destination.</span>
+            <span className="text-sm text-gray-400">{!pickup ? "Choose a pickup rack" : !destination ? "Choose a destination" : "Review delivery details"}</span>
+            {view === "3D" && <button className="btn-ghost text-xs" aria-pressed={markers} onClick={() => setMarkers(!markers)}>{markers ? "Hide" : "Show"} markers</button>}
+            {fullscreen && <button className="btn-ghost ml-auto" onClick={toggleFullscreen}>Exit full screen</button>}
+
           </div>
           <div className="relative min-h-[420px] flex-1 rounded-lg overflow-hidden">
           {view === "2D" ? <Warehouse2D
@@ -217,7 +240,7 @@ export default function WarehousePage() {
             onPickPickup={pickPickup}
             onPickDestination={pickDestination}
           /> : <>
-            <InteractiveWarehouse selection={{
+            <InteractiveWarehouse selection={!markers ? undefined : {
               pickup: pickupLocations,
               destination: locations,
               selected: { pickup: pickup?.location_id, destination: destination?.location_id || destination?.zone_id },
@@ -237,32 +260,22 @@ export default function WarehousePage() {
             </div>
             <div className="inline-flex w-fit items-center gap-2 rounded-lg border border-steel/40 bg-graphite/85 px-3 py-1.5 text-[10px] text-gray-400 backdrop-blur">
               <CircleDot size={12} className={collisionCount > 0 ? "text-amber-400" : "text-emerald-400"} />
-              {collisionCount} conflict{collisionCount === 1 ? "" : "s"} avoided
+              {collisionCount} traffic conflict{collisionCount === 1 ? "" : "s"}
               <span className="text-gray-600">·</span>
-              click a robot or a delivery marker
+              {view === "3D" ? "Drag to orbit · right-drag to pan · scroll to zoom" : "Select a robot or location"}
             </div>
           </div>
           </div>
         </div>
 
         {/* Control panel */}
-        <aside className="w-full lg:w-[23rem] shrink-0 lg:overflow-y-auto border-l border-steel/40 bg-graphite/95 p-4 space-y-4">
+        <aside className="w-full lg:w-[21rem] shrink-0 lg:overflow-y-auto border-l border-steel/40 bg-graphite/95 p-3 space-y-3">
           <div className="flex items-center gap-2">
             <div className={`h-2 w-2 rounded-full ${meta.dot}`} />
-            <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">2D Operational Warehouse</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">{view} warehouse</span>
           </div>
 
-          <div className={`rounded-lg border p-3 ${meta.border}`}>
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-gray-400">Backend link</span>
-              <span className={meta.text}>{meta.label}</span>
-            </div>
-            <div className="mt-1 font-mono text-[10px] text-gray-500">
-              REST {connected ? "reachable" : "unavailable"} · WebSocket {connected ? "live" : "offline"}
-            </div>
-          </div>
-
-          <SectionTitle>New Delivery</SectionTitle>
+          <SectionTitle>New delivery</SectionTitle>
           <Panel className="p-3 space-y-3">
             <div>
               <label className="mb-1 block text-[11px] text-gray-400">Inventory product</label>
@@ -291,7 +304,7 @@ export default function WarehousePage() {
               <div>
                 <label className="mb-1 block text-[11px] text-gray-400">Quantity</label>
                 <input
-                  type="number"
+                  aria-label="Quantity" type="number"
                   min={1}
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
@@ -302,7 +315,7 @@ export default function WarehousePage() {
                 <label className="mb-1 block text-[11px] text-gray-400">Priority</label>
                 <select
                   className="input-field w-full"
-                  value={priority}
+                  aria-label="Priority" value={priority}
                   onChange={(e) => setPriority(Number(e.target.value))}
                 >
                   {[1, 2, 3, 4, 5].map((p) => <option key={p} value={p}>{p}</option>)}
@@ -313,7 +326,7 @@ export default function WarehousePage() {
             <div>
               <label className="mb-1 block text-[11px] text-gray-400">Pickup location</label>
               <select aria-label="Pickup location" className="input-field w-full" value={pickup?.location_id || ""} onChange={(e) => pickPickup(pickupLocations.find((p: any) => p.location_id === e.target.value))}>
-                {pickupLocations.map((loc: any) => <option key={loc.location_id} value={loc.location_id}>{loc.label} · {loc.available} avail</option>)}
+                {pickupLocations.map((loc: any) => <option key={loc.location_id} value={loc.location_id}>{loc.label} · {inventory.find(item=>item.item_id===loc.item_id)?.available ?? loc.available} avail</option>)}
               </select>
             </div>
             <div>
@@ -349,7 +362,7 @@ export default function WarehousePage() {
 
             <label className="block text-[11px] text-gray-400">
               Deadline (optional)
-              <input className="input-field mt-1 w-full" type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+              <input className="input-field mt-1 w-full" aria-label="Deadline" type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
             </label>
             {error && (
               <div className="flex items-start gap-2 rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-300">
@@ -505,7 +518,7 @@ export default function WarehousePage() {
           <SectionTitle>Live Events</SectionTitle>
           <div className="flex items-center justify-between text-[10px] text-gray-500">
             <span className="flex items-center gap-1"><Radio size={11} /> Peer-to-peer feed</span>
-            <span className={collisionCount > 0 ? "text-amber-400" : "text-emerald-400"}>{collisionCount} conflict{collisionCount === 1 ? "" : "s"} avoided</span>
+            <span className={collisionCount > 0 ? "text-amber-400" : "text-emerald-400"}>{collisionCount} traffic conflict{collisionCount === 1 ? "" : "s"}</span>
           </div>
           <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-steel/30 bg-black/30 p-2 font-mono text-[10px]">
             {events.map((e, i) => (
@@ -527,13 +540,6 @@ export default function WarehousePage() {
             <Btn onClick={toggleLabels} variant="ghost" size="small" icon={<BotIcon size={14} />}>
               {showLabels ? "Hide" : "Show"} robot labels
             </Btn>
-            <div className="flex items-center gap-2 pt-1">
-              <Gauge size={14} className="text-gray-500" />
-              <span className="text-xs text-gray-400">Speed</span>
-              {[0.5, 1, 2, 4].map((v) => (
-                <Btn key={v} onClick={() => setSpeed(v)} size="small" variant={simSpeed === v ? "primary" : "ghost"}>{v}x</Btn>
-              ))}
-            </div>
           </div>
 
           <div className="flex gap-2 pt-1">

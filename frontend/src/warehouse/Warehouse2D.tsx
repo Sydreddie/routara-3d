@@ -65,7 +65,7 @@ export default function Warehouse2D({
   const setSelectedRobot = useSimStore((s) => s.setSelectedRobot)
 
   const pickRobot = (id: string) => {
-    setSelectedRobot(id)
+    setSelectedRobot(id === selectedRobot ? null : id)
     onSelectRobot?.(id)
   }
 
@@ -313,7 +313,7 @@ export default function Warehouse2D({
 
         {/* Navigation routes (real backend paths) */}
         {robotNodes.map(({ robot, color, isSelected, points }) => {
-          if (!showPaths && !isSelected) return null
+          if (!showPaths) return null
           if (points.length < 2) return null
           return (
             <polyline
@@ -337,6 +337,8 @@ export default function Warehouse2D({
             key={robot.robot_id}
             transform={`translate(${sx} ${sy})`}
             style={{ transition: "transform 320ms linear", cursor: "pointer" }}
+            role="button" tabIndex={0} aria-pressed={isSelected} aria-label={"Inspect "+robot.robot_id}
+            onKeyDown={e=>{ if(e.key==="Enter" || e.key===" "){e.preventDefault();pickRobot(robot.robot_id)} }}
             onClick={() => pickRobot(robot.robot_id)}
           >
             {isSelected && <circle r={compact ? 24 : 30} fill={color} opacity={0.16} />}

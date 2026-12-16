@@ -2,7 +2,7 @@ import * as React from "react"
 
 export function Panel({ children, className = "", onClick }: { children?: React.ReactNode; className?: string; onClick?: () => void }) {
   return (
-    <div onClick={onClick} className={`bg-graphite-light border border-steel/40 rounded-xl shadow-lg ${className}`}>{children}</div>
+    <div role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={e => {if (onClick && e.key === "Enter") onClick()}} onClick={onClick} className={`bg-graphite-light border border-steel/40 rounded-xl shadow-sm ${className}`}>{children}</div>
   )
 }
 
@@ -30,7 +30,7 @@ export function Divider({ label }: { label?: string }) {
 
 export function Badge({ className = "", children }: { className?: string; children?: React.ReactNode }) {
   return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${className}`}>
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium border ${className}`}>
       {children}
     </span>
   )
@@ -44,7 +44,7 @@ export function StatCard({ title, value, sub, color = "cyan", trend }: { title: 
     rose: "border-rose-600/40 bg-rose-600/5 text-rose-400",
   }
   return (
-    <div className={`p-4 rounded-xl border border-steel/40 bg-black/30 ${colors[color]}`}>
+    <div className="p-3 rounded border border-steel/40 bg-graphite-light text-gray-100">
       <div className="flex justify-between items-start mb-1">
         <span className="text-xs text-gray-500">{title}</span>
         {trend && (

@@ -165,3 +165,28 @@
 }
 .theme-light ::-webkit-scrollbar-track { background: #e2e8f0; }
 .theme-light ::-webkit-scrollbar-thumb { background: #94a3b8; }
+
+body {font-family: 'Segoe UI', system-ui,sans-serif;font-variant-numeric:tabular-nums}
+html:not(.theme-light) aside, html:not(.theme-light) header {background:#151719}
+html:not(.theme-light) .text-gray-500, html:not(.theme-light) .text-gray-600 {color:#9ba6af}
+.rounded-xl,.rounded-lg {border-radius:6px}
+#root button, #root .shadow-lg, #root .shadow-2xl {box-shadow:none}
+#root button {border-radius:4px}
+#root :focus-visible {outline:2px solid #22b8cf;outline-offset:2px}
+main h1 {font-size:21px!important;font-weight:600!important;letter-spacing:-.02em}
+main h1 svg {display:none}
+main th {letter-spacing:.05em;font-weight:600;text-align:left}
+main :is(td,th) {padding:9px 10px}
+main tbody tr:hover {background:rgb(130 155 170/.09)}
+main thead {background:rgb(130 155 170/.07)}
+html:not(.theme-light) select option {background:#1b1e21;color:white}
+html:not(.theme-light) .text-cyan-400 {color:#62c4d1}
+html:not(.theme-light) .bg-cyan-500 {background:#36b9ca}
+@media(max-width:1000px){header {overflow-x:auto} header>div {flex-shrink:0}}
+
+header button:disabled {opacity:.4;cursor:not-allowed}
+main aside .input-field {padding:6px 8px;font-size:13px}
+main aside .btn {min-height:30px}
+html:not(.theme-light) main .bg-black\/30 {background:#16191c}
+main thead th {color:#99a5b1}
+main [class*=shadow-] {box-shadow:none}

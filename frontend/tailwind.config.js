@@ -7,13 +7,13 @@ export default {
   theme: {
     extend: {
       colors: {
-        graphite: "#1a1b1e",
-        "graphite-light": "#25262b",
-        steel: "#334155",
+        graphite: "#101214",
+        "graphite-light": "#1b1e21",
+        steel: "#465058",
         // NOTE: do not shadow Tailwind's built-in colour scales (cyan/emerald/amber/rose/purple)
         // with flat strings — that removes every `*-400` / `*-500` utility from the build.
         brand: {
-          DEFAULT: "#00d4ff",
+          DEFAULT: "#22b8cf",
           dark: "#0099b3",
         },
       },

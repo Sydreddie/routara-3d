@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useSimStore } from "@/store/simulation"
 import {
-  getScenario, startScenario, resetScenario, listWarehouseLocations,
+  getScenario, pauseScenario, resumeScenario, stopScenario, startScenario, resetScenario, listWarehouseLocations,
 } from "@/services/api"
 import { Panel, SectionTitle, Divider, Btn, Badge } from "@/components/ui"
 import InteractiveWarehouse from "@/warehouse/WarehouseScene"
@@ -119,7 +119,15 @@ export default function ScenarioPage() {
     if (item?.item_id) setProductId(item.item_id)
   }
 
+  const control = async (action: typeof pauseScenario) => {
+    if (!activeId || busy) return
+    setBusy("control")
+    try { await action(activeId); refresh() }
+    catch (err) { setMessage(String(err)) }
+    finally { setBusy(null) }
+  }
   const start = async (id: string) => {
+    if (tasks.length && !confirm("Replace current tasks with this scenario?")) return
     if (!selectedPickup || !selectedDest) {
       setMessage("Select a product, pickup location and destination before starting.")
       return
@@ -154,6 +162,7 @@ export default function ScenarioPage() {
   }
 
   const reset = async (id: string) => {
+    if (!confirm("Reset the fleet and clear current tasks?")) return
     setBusy(id)
     setMessage(null)
     try {
@@ -214,6 +223,10 @@ export default function ScenarioPage() {
               : "bg-gray-500/20 text-gray-400 border border-gray-500/30"}>
             {collision ? "COLLISION" : live ? (live.status || "RUNNING").toUpperCase() : "IDLE"}
           </Badge>
+          {activeId && ["running","paused"].includes(live?.status) && <>
+            <Btn disabled={!!busy} onClick={()=>control(sim?.paused ? resumeScenario : pauseScenario)}>{sim?.paused ? "Resume" : "Pause"}</Btn>
+            <Btn variant="ghost" disabled={!!busy} onClick={()=>control(stopScenario)}>Stop</Btn>
+          </>}
           <Btn variant="ghost" size="small" onClick={refresh} icon={<RefreshCw size={14} />}>Refresh</Btn>
         </div>
       </div>

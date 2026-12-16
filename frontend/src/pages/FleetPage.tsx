@@ -31,11 +31,11 @@ function meta(state: string) {
 export default function FleetPage() {
   const { robots, selectedRobot, setSelectedRobot, sim, setState } = useSimStore()
   const navigate = useNavigate()
-  const [stats, setStats] = useState<any>(null)
-  const [tab, setTab] = useState<"overview" | "monitor">("monitor")
+
+  const [tab, setTab] = useState<"overview" | "monitor">("overview")
 
   const refresh = () => {
-    getDashboardStats().then(setStats).catch(() => {})
+
     simState().then(setState).catch(() => {})
   }
 
@@ -43,11 +43,11 @@ export default function FleetPage() {
     refresh()
   }, [])
 
-  useEffect(() => {
-    if (!selectedRobot && robots.length) setSelectedRobot(robots[0].robot_id)
-  }, [robots, selectedRobot, setSelectedRobot])
-
-  const busy = robots.filter((r) => r.state !== "IDLE" && r.state !== "FAILED" && r.state !== "OFFLINE").length
+  const [query,setQuery] = useState("")
+  const [sort,setSort] = useState("id")
+  const matches = robots.filter(r => [r.robot_id,r.state,r.current_task_id,r.communication_status].join(" ").toLowerCase().includes(query.toLowerCase().trim()))
+    .sort((a,b) => sort==="battery" ? a.battery-b.battery : sort==="state" ? a.state.localeCompare(b.state) : a.robot_id.localeCompare(b.robot_id))
+  const busy = robots.filter((r) => r.state !== "IDLE" && r.state !== "FAILED" && r.state !== "OFFLINE" && r.state !== "CHARGING").length
   const online = robots.filter((r) => r.communication_status === "online").length
 
   return (
@@ -67,19 +67,7 @@ export default function FleetPage() {
         </div>
       </div>
 
-      {stats && (
-        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3 mb-5">
-          <StatCard title="Robots" value={stats.total_robots} color="cyan" />
-          <StatCard title="Active" value={stats.active_robots} color="cyan" />
-          <StatCard title="Idle" value={stats.idle_robots} color="emerald" />
-          <StatCard title="Waiting" value={stats.waiting_robots} color="amber" />
-          <StatCard title="Charging" value={stats.charging_robots} color="cyan" />
-          <StatCard title="Failed" value={stats.failed_robots} color="rose" />
-          <StatCard title="Avg Battery" value={`${stats.average_battery}%`} color="amber" />
-          <StatCard title="Tasks" value={stats.active_tasks} color="cyan" />
-        </div>
-      )}
-
+      <p className="mb-4 text-sm text-gray-400">{robots.length} robots · {online} online · {robots.filter(r=>r.state==="IDLE").length} idle · {robots.filter(r=>r.state==="CHARGING").length} charging · {robots.filter(r=>r.state==="FAILED").length} failed · Mean charge {robots.length ? (robots.reduce((sum,r)=>sum+r.battery,0)/robots.length).toFixed(1)+"%" : "—"}</p>
       <div className="flex items-center gap-2 mb-4">
         <button
           onClick={() => setTab("overview")}
@@ -103,50 +91,30 @@ export default function FleetPage() {
           ) : (
             <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-rose-400">fleet {robots.length}/5</span>
           )}
-          {busy} working · {online}/{robots.length} online · {sim?.metrics?.collision_events ?? 0} conflicts avoided
+          {busy} working · {online}/{robots.length} online · {sim?.metrics?.collision_events ?? 0} traffic conflicts
         </span>
       </div>
 
+      <div className="flex items-center gap-3 mb-3">
+        <input className="input-field max-w-sm" placeholder="Filter by robot, state, task or link" value={query} onChange={e=>setQuery(e.target.value)} />
+        <select aria-label="Sort robots" className="input-field max-w-xs" value={sort} onChange={e=>setSort(e.target.value)}>
+          <option value="id">Robot ID</option><option value="battery">Lowest battery first</option><option value="state">State</option>
+        </select>
+        <span className="text-xs text-gray-400">{matches.length} of {robots.length} robots</span>
+      </div>
+      {!matches.length && <p className="text-sm mb-3 text-gray-400">No matching robots.</p>}
       {tab === "overview" ? (
         <>
-          <div className="grid gap-3">
-            {robots.map((r) => (
-              <Panel key={r.robot_id} className="p-4 cursor-pointer hover:border-cyan-500/50 transition-colors" onClick={() => setSelectedRobot(r.robot_id)}>
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-10 h-10 rounded-lg bg-black/40 flex items-center justify-center font-bold border"
-                      style={{ color: robotColor(r), borderColor: `${robotColor(r)}66` }}
-                    >
-                      <Bot size={24} />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1.5 font-bold text-white">
-                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: robotColor(r) }} />
-                        {r.robot_id}
-                      </div>
-                      <div className="text-xs text-gray-400">{r.activity || r.state}</div>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-4 text-xs">
-                    <Metric label="State" value={r.state} />
-                    <Metric label="Battery" value={`${r.battery.toFixed(0)}%`} />
-                    <Metric label="Grid" value={`R${r.row} C${r.col}`} />
-                    <Metric label="Task" value={r.current_task_id || "—"} />
-                    <Metric label="Dist." value={`${r.distance_travelled.toFixed(1)} m`} />
-                    <Metric label="Dir" value={r.direction || "—"} />
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <Badge className={meta(r.state).cls}>{r.state}</Badge>
-                  <Badge className={`border-transparent ${r.communication_status === "online" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "bg-rose-600/20 text-rose-400 border border-rose-600/30"}`}>
-                    {r.communication_status.toUpperCase()}
-                  </Badge>
-                  <span className="text-xs text-gray-500">Cargo: {r.cargo_id || "—"} · Dest: {r.delivery_label || "—"}</span>
-                </div>
-              </Panel>
-            ))}
-          </div>
+          <Panel className="overflow-auto">
+            <table className="w-full text-left text-xs">
+              <thead><tr>{["Robot","State","Charge","Grid","Task","Destination","Link","Distance"].map(col=><th key={col}>{col}</th>)}</tr></thead>
+              <tbody>{matches.map(r=><tr key={r.robot_id} className={selectedRobot===r.robot_id?"bg-steel/30":"border-t border-steel/30"}>
+                <td><button className="font-mono font-semibold underline underline-offset-4" style={{color:robotColor(r)}} onClick={()=>setSelectedRobot(selectedRobot===r.robot_id?null:r.robot_id)}>{r.robot_id}</button></td>
+                <td>{r.state}</td><td>{r.battery.toFixed(1)}%</td><td className="font-mono">{r.row}, {r.col}</td>
+                <td>{r.current_task_id || "—"}</td><td>{r.delivery_label || "—"}</td><td>{r.communication_status}</td><td>{r.distance_travelled.toFixed(1)} m</td>
+              </tr>)}</tbody>
+            </table>
+          </Panel>
           {selectedRobot && (
             <div className="mt-6">
               <RobotMonitor robotId={selectedRobot} onClose={() => setSelectedRobot(null)} onFocus={() => navigate("/warehouse")} />
@@ -156,12 +124,12 @@ export default function FleetPage() {
       ) : (
         <>
           <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {robots.map((r) => (
+            {matches.map((r) => (
               <RobotCard
                 key={r.robot_id}
                 robot={r}
                 selected={selectedRobot === r.robot_id}
-                onClick={() => setSelectedRobot(r.robot_id)}
+                onClick={() => setSelectedRobot(selectedRobot===r.robot_id ? null : r.robot_id)}
               />
             ))}
             {robots.length === 0 && (

@@ -20,12 +20,15 @@ const STATUS_COLOR: Record<string, string> = {
 
 export default function TasksPage() {
   const { tasks, setTasks } = useSimStore()
-  const [list, setList] = useState<any[]>([])
+  const [search, setSearch] = useState("")
+  const [queue,setQueue] = useState(true)
+  const [status, setStatus] = useState("")
+  const list = tasks.filter(t => (!status || t.status === status) &&
+    [t.task_id,t.cargo_name,t.assigned_robot_id,t.destination_label].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
 
   const load = useCallback(async () => {
     try {
       const d = await listTasks()
-      setList(d)
       setTasks(d)
     } catch {}
   }, [setTasks])
@@ -35,15 +38,12 @@ export default function TasksPage() {
   }, [load])
 
   // WebSocket state is authoritative — reflect live status/robot changes.
-  useEffect(() => {
-    if (tasks.length) setList(tasks)
-  }, [tasks])
+
 
   const cancel = async (id: string) => {
     try {
       await cancelTask(id)
       const d = await listTasks()
-      setList(d)
       setTasks(d)
     } catch (e: any) {
       alert("Could not cancel: " + e.message)
@@ -63,14 +63,23 @@ export default function TasksPage() {
       </div>
 
       <Panel className="p-5">
-        <SectionTitle>Task Register</SectionTitle>
+        <SectionTitle>Task register</SectionTitle>
+        <button className="btn-ghost mb-3" onClick={()=>setQueue(!queue)}>Order · {queue ? "Open first, then priority" : "Most recent"}</button>
+        <div className="flex gap-2 mb-3">
+          <input className="input-field max-w-sm" placeholder="Search task, cargo, robot or destination" value={search} onChange={e=>setSearch(e.target.value)} />
+          <select className="input-field max-w-xs" aria-label="Task status" value={status} onChange={e=>setStatus(e.target.value)}>
+            <option value="">All statuses</option>
+            {Array.from(new Set([...tasks.map(t=>t.status),status])).filter(Boolean).map(v=><option key={v}>{v}</option>)}
+          </select>
+          <button className="btn-ghost" onClick={()=>{setSearch("");setStatus("")}}>Clear</button>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-steel/40">
                 <th className="pb-2 text-xs text-gray-500 uppercase">Task ID</th>
                 <th className="pb-2 text-xs text-gray-500 uppercase">Cargo</th>
-                <th className="pb-2 text-xs text-gray-500 uppercase">Qty</th>
+                <th className="pb-2 text-xs text-gray-500 uppercase">Qty</th><th className="text-xs">Priority</th>
                 <th className="pb-2 text-xs text-gray-500 uppercase">Pickup Rack</th>
                 <th className="pb-2 text-xs text-gray-500 uppercase">Destination</th>
                 <th className="pb-2 text-xs text-gray-500 uppercase">Assigned Robot</th>
@@ -79,11 +88,15 @@ export default function TasksPage() {
               </tr>
             </thead>
             <tbody>
-              {[...list].reverse().map((t) => (
+              {[...list].reverse().sort((a,b) => {
+                if (!queue) return 0
+                const terminal = (s:string) => Number(["FAILED","CANCELLED","COMPLETED"].includes(s))
+                return terminal(a.status)-terminal(b.status) || b.priority-a.priority
+              }).map((t) => (
                 <tr key={t.task_id} className="border-b border-steel/10 hover:bg-black/20 transition-colors">
                   <td className="py-3 text-xs font-mono text-gray-300">{t.task_id}</td>
                   <td className="py-3 text-xs text-gray-300">{t.cargo_name}</td>
-                  <td className="py-3 text-xs text-gray-300">{t.quantity}</td>
+                  <td className="py-3 text-xs text-gray-300">{t.quantity}</td><td className="text-xs">{t.priority}</td>
                   <td className="py-3 text-xs text-gray-300 font-mono">{t.pickup_rack_id || "—"}</td>
                   <td className="py-3 text-xs text-gray-300 font-mono">{t.destination_label || "—"}</td>
                   <td className="py-3 text-xs text-gray-300 font-mono">{t.assigned_robot_id || "—"}</td>
@@ -93,7 +106,7 @@ export default function TasksPage() {
                   </td>
                 </tr>
               ))}
-              {list.length === 0 && <tr><td colSpan={8} className="py-8 text-center text-gray-500 text-xs">No tasks yet.</td></tr>}
+              {list.length === 0 && <tr><td colSpan={9} className="py-8 text-center text-gray-500 text-xs">No matching tasks.</td></tr>}
             </tbody>
           </table>
         </div>

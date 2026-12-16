@@ -26,229 +26,32 @@ const NODE_POSITIONS = [
 
 export default function FailureLabPage() {
   const { setSpeed, simSpeed, setSelectedRobot, robots, sim, tasks, selectedTask, setSelectedTask } = useSimStore()
-  const [mode, setMode] = useState<Mode>("DECENTRALIZED")
   const [trackOnly, setTrackOnly] = useState(true)
-  const [expA, setExpA] = useState<any>(null)
-  const [expB, setExpB] = useState<any>(null)
-  const [currentExp, setCurrentExp] = useState<any>(null)
-  const [currentMode, setCurrentMode] = useState<Mode>("DECENTRALIZED")
-  const [running, setRunning] = useState(false)
-  const [nodes, setNodes] = useState<any[]>([])
-  const [links, setLinks] = useState<any[]>([])
-  const [logs, setLogs] = useState<string[]>([])
-  const [pollTimer, setPollTimer] = useState<any>(null)
-  const pollingRequest = useRef(false)
-
-  const log = (m: string) => {
-    const t = new Date().toLocaleTimeString()
-    setLogs((old) => [`[${t}] ${m}`, ...old].slice(0, 80))
-  }
-
-  // Keep a live topology visible even before an experiment is started: mirror
-  // the real fleet from telemetry, and refresh node status as robots move.
-  useEffect(() => {
-    if (running || robots.length === 0) return
-    setNodes((prev) => {
-      if (prev.length === 0) {
-        return robots.map((r, i) => ({
-          id: r.robot_id,
-          label: r.robot_id,
-          type: "agent",
-          status: r.health === "failed" ? "failed" : r.state === "IDLE" ? "healthy" : "active",
-          pos: NODE_POSITIONS[i % NODE_POSITIONS.length],
-        }))
-      }
-      return prev.map((n) => {
-        const r = robots.find((x) => x.robot_id === n.id)
-        if (!r) return n
-        return {
-          ...n,
-          status: r.health === "failed" ? "failed" : r.state === "IDLE" ? "healthy" : "active",
-        }
-      })
-    })
-  }, [robots, running])
-
-  useEffect(() => {
-    if (links.length > 0 || nodes.length < 2) return
-    const mesh: { from: string; to: string }[] = []
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        mesh.push({ from: nodes[i].id, to: nodes[j].id })
-      }
-    }
-    setLinks(mesh)
-  }, [nodes, links.length])
-
-  const startExp = async (m: Mode) => {
-    setCurrentMode(m)
-    setRunning(true)
-    setNodes([])
-    setLinks([])
-    setLogs([])
-    setCurrentExp(null)
-    try {
-      const res = await createExperiment(m, 5, 5)
-      setCurrentExp(res)
-      log(`Experiment started: ${m} mode (5 robots, 5 tasks)`)
-      initNodes(m)
-      startPolling()
-    } catch (e: any) {
-      log(`Failed to start: ${e.message}`)
-      setRunning(false)
-    }
-  }
-
-  const initNodes = (m: Mode) => {
-    if (m === "CENTRALIZED") {
-      setNodes([
-        { id: "PRIMARY", label: "Primary Controller", type: "controller", status: "healthy" },
-        { id: "BACKUP", label: "Backup Controller", type: "controller", status: "healthy" },
-        ...[1, 2, 3, 4, 5].map((i) => ({ id: `AMR-${String(i).padStart(2, "0")}`, label: `AMR-${String(i).padStart(2, "0")}`, type: "robot", status: "idle" })),
-      ])
-      setLinks([
-        { from: "PRIMARY", to: "BACKUP" },
-        ...[1, 2, 3, 4, 5].map((i) => ({ from: "PRIMARY", to: `AMR-${String(i).padStart(2, "0")}` })),
-      ])
-    } else {
-      setNodes([1, 2, 3, 4, 5].map((i, idx) => ({
-        id: `AMR-${String(i).padStart(2, "0")}`,
-        label: `AMR-${String(i).padStart(2, "0")}`,
-        type: "agent",
-        status: "idle",
-        pos: NODE_POSITIONS[idx],
-      })))
-      const newLinks: any[] = []
-      const ids = [1, 2, 3, 4, 5]
-      for (let i = 0; i < ids.length; i++) {
-        for (let j = i + 1; j < ids.length; j++) {
-          newLinks.push({ from: `AMR-${String(ids[i]).padStart(2, "0")}`, to: `AMR-${String(ids[j]).padStart(2, "0")}` })
-        }
-      }
-      setLinks(newLinks)
-    }
-  }
-
-  const startPolling = useCallback(() => {
-    if (pollTimer) clearInterval(pollTimer)
-    const t = setInterval(async () => {
-      if (pollingRequest.current) return
-      pollingRequest.current = true
-      try {
-        const st = await simState()
-        const m = st.metrics || {}
-        const c = st.controller || {}
-        if (currentMode === "CENTRALIZED") {
-          setNodes((old) => old.map((n) => {
-            if (n.id === "PRIMARY") return { ...n, status: c.primary_healthy ? "healthy" : "failed" }
-            if (n.id === "BACKUP") return { ...n, status: c.primary_healthy ? "healthy" : "recovering" }
-            return n
-          }))
-        }
-        setCurrentExp((prev: any) => ({ ...prev, ...m, controller: c }))
-      } catch {} finally {
-        pollingRequest.current = false
-      }
-    }, 1000)
-    setPollTimer(t)
-  }, [pollTimer, currentMode])
-
-  useEffect(() => () => { if (pollTimer) clearInterval(pollTimer) }, [pollTimer])
-
-  const injectFailure = async () => {
-    if (currentMode === "DECENTRALIZED") {
-      // Prefer an agent that is actually carrying work, so the injected failure
-      // is a real test of task redistribution rather than a no-op.
-      const busy = robots.find((r) => r.current_task_id && r.state !== "FAILED" && r.health !== "failed")
-      const target =
-        busy?.robot_id ||
-        robots.find((r) => r.state !== "FAILED")?.robot_id ||
-        nodes.find((n) => n.type === "robot" && n.status !== "failed")?.id ||
-        "AMR-03"
-      await injectRobotFailure(target)
-      setNodes((old) => old.map((n) => n.id === target ? { ...n, status: "failed" } : n))
-      log(`Injected agent failure: ${target}`)
-    } else {
-      await crashController()
-      setNodes((old) => old.map((n) => n.id === "PRIMARY" ? { ...n, status: "failed" } : n))
-      log("Crashed primary controller")
-    }
-  }
-
-  const recoverSystem = async () => {
-    if (currentMode === "DECENTRALIZED") {
-      const failed = nodes.find((n) => n.status === "failed")?.id
-      if (failed) {
-        await recoverRobot(failed)
-        setNodes((old) => old.map((n) => n.id === failed ? { ...n, status: "idle" } : n))
-        log(`Recovered agent: ${failed}`)
-      }
-    } else {
-      await controllerFailover()
-      setNodes((old) => old.map((n) => n.id === "BACKUP" ? { ...n, status: "healthy" } : n))
-      log("Backup controller failover complete")
-    }
-  }
-
-  const complete = async () => {
-    if (!currentExp?.experiment_id) return
-    try {
-      const res = await completeExperiment(currentExp.experiment_id)
-      // The endpoint returns { status, metrics }; flatten so the comparison
-      // table can read detection_time_ms, recovery_time_ms, throughput, etc.
-      const captured = { ...res, ...(res.metrics || {}) }
-      if (currentMode === "CENTRALIZED") setExpA(captured)
-      else setExpB(captured)
-      log(`Experiment ${currentMode} completed.`)
-      setRunning(false)
-      if (pollTimer) clearInterval(pollTimer)
-    } catch (e: any) { log(`Complete failed: ${e.message}`) }
-  }
-
-  const exportCSV = () => {
-    const fields = [
-      "mode", "detection_time_ms", "recovery_time_ms", "tasks_interrupted",
-      "tasks_recovered", "completed_deliveries", "avg_delivery_time",
-      "throughput", "total_distance", "collision_events", "deadlock_events",
-    ]
-    const rows: any[] = []
-    if (expA) rows.push({ experiment: "A", ...Object.fromEntries(fields.map((f) => [f, expA[f] ?? ""])) })
-    if (expB) rows.push({ experiment: "B", ...Object.fromEntries(fields.map((f) => [f, expB[f] ?? ""])) })
-    const headers = ["experiment", ...fields]
-    const csv = [headers.join(","), ...rows.map((r) => headers.map((h) => r[h] ?? "").join(","))].join("\n")
-    const blob = new Blob([csv], { type: "text/csv" })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement("a")
-    a.href = url
-    a.download = "routara-failure-lab-results.csv"
-    a.click()
-    log("Exported CSV")
-  }
-
-  const exportJSON = () => {
-    const data = { experimentA: expA, experimentB: expB, generated: new Date().toISOString() }
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement("a")
-    a.href = url
-    a.download = "routara-failure-lab-results.json"
-    a.click()
-    log("Exported JSON")
-  }
-
-  const nodeXY = (n: any) => {
-    if (currentMode === "CENTRALIZED") {
-      if (n.id === "PRIMARY") return { x: 200, y: 42 }
-      if (n.id === "BACKUP") return { x: 420, y: 42 }
-      const idx = Number(String(n.id).replace("AMR-", "")) - 1
-      return { x: 70 + idx * 105, y: 190 }
-    }
-    const p = n.pos || { x: 50, y: 40 }
-    return { x: 40 + p.x * 3.6, y: 25 + p.y * 2.6 }
+  const [busy,setBusy] = useState(false)
+  const [error,setError] = useState("")
+  const currentExp = sim?.metrics
+  const currentMode = sim?.mode
+  const selected = useSimStore(s => s.selectedRobot)
+  const connected = useSimStore(s => s.connected)
+  const target = robots.find(r=>r.robot_id===selected)
+  const nodes = robots.map((r,i)=>({
+    id:r.robot_id, label:r.robot_id, type:"robot",
+    status:r.state==="FAILED" || r.state==="OFFLINE" ? "failed" : r.state==="IDLE" ? "healthy" : "active",
+    x: 50+38*Math.sin(i*Math.PI*2/robots.length), y: 50-36*Math.cos(i*Math.PI*2/robots.length)
+  }))
+  const nodeXY = (n: typeof nodes[number]) => ({x:n.x+"%", y:n.y+"%"})
+  const links = nodes.flatMap((n,i)=>nodes.slice(i+1).filter(b=>n.status!=="failed" && b.status!=="failed").map(b=>({from:n.id,to:b.id})))
+  const execute = async (op:()=>Promise<unknown>) => {
+    if (busy) return
+    setBusy(true)
+    setError("")
+    try { await op() } catch (e) { setError(String(e)) } finally { setBusy(false) }
   }
 
   // Live robot-to-robot traffic, straight from the WebSocket state snapshot.
   const events = sim?.recent_events || []
+  const logs = events.filter(e=>/FAIL|RECOVER|REDISTRIBUT|RESTOR|ASSIGN|HANDOFF|CRASH/.test(e.event_type))
+    .slice(-60).reverse().map(e=>new Date(e.timestamp).toLocaleTimeString()+" · "+e.event_type+" · "+e.description)
   const tracked = tasks.find((t) => t.task_id === selectedTask)
   const feed = (selectedTask && trackOnly
     ? events.filter((e) => e.task_id === selectedTask)
@@ -268,9 +71,20 @@ export default function FailureLabPage() {
         <h1 className="text-2xl font-bold text-white flex items-center gap-2">
           <ShieldAlert size={24} className="text-cyan-400" /> Failure Resilience Lab
         </h1>
-          <p className="text-sm text-gray-400">Live decentralized fleet communication, robot state, and delivery telemetry.</p>
+          <p className="text-sm text-gray-400">Select a simulated robot to interrupt its work or restore it. Changes affect the current run.</p>
       </div>
 
+      <div className="flex flex-wrap gap-2 mb-3 items-center">
+        <select aria-label="Failure target" className="input-field max-w-xs" value={target?.robot_id || ""} onChange={e=>setSelectedRobot(e.target.value || null)}>
+          <option value="">Select robot</option>
+          {robots.map(r=><option key={r.robot_id} value={r.robot_id}>{r.robot_id} · {r.state} {r.current_task_id}</option>)}
+        </select>
+        {target?.state === "FAILED" ?
+          <Btn disabled={busy || !connected} onClick={()=>execute(()=>recoverRobot(target.robot_id))}>Restore robot</Btn> :
+          <Btn variant="danger" disabled={busy || !connected || !target || target.state==="OFFLINE" || !sim?.running} onClick={()=>target && execute(()=>injectRobotFailure(target.robot_id))}>Inject robot failure</Btn>}
+        {currentMode==="CENTRALIZED" && <Btn disabled={busy || !connected} onClick={()=>execute(sim?.controller.primary_healthy ? crashController : controllerFailover)}>{sim?.controller.primary_healthy ? "Fail primary controller" : "Activate backup"}</Btn>}
+        {error && <span role="alert">{error}</span>}
+      </div>
       <div className="grid lg:grid-cols-12 gap-6">
         {/* The warehouse gets the full row so the wide six-column layout remains readable. */}
         <div className="lg:col-span-12">
@@ -292,7 +106,7 @@ export default function FailureLabPage() {
             <div className="flex items-center gap-2 mb-2">
               <Radio size={16} className="text-cyan-400" />
               <SectionTitle>Robot Communication</SectionTitle>
-              <span className="ml-auto text-[10px] text-gray-500">live</span>
+              <span className="ml-auto text-[10px] text-gray-500">Recent events</span>
             </div>
             {tracked && (
               <div className="mb-2 flex flex-wrap items-center gap-2 rounded border border-cyan-500/30 p-2 text-xs text-gray-300">
@@ -310,7 +124,7 @@ export default function FailureLabPage() {
             </div>
           </Panel>
           <Panel className="p-4 order-1 lg:col-span-12">
-            <SectionTitle>Coordination Topology</SectionTitle>
+            <SectionTitle>Fleet availability · potential peer links</SectionTitle>
             <div className="relative w-full h-[300px] bg-black/40 rounded-lg border border-steel/40">
               {/* links */}
               <svg className="absolute inset-0 w-full h-full" pointerEvents="none">
@@ -328,7 +142,7 @@ export default function FailureLabPage() {
                 const pos = nodeXY(n)
                 return (
                   <div
-                    key={n.id}
+                    key={n.id} role="button" tabIndex={0} onClick={()=>setSelectedRobot(n.id)} onKeyDown={e=>{if(e.key==="Enter") setSelectedRobot(n.id)}}
                     className="absolute flex flex-col items-center gap-1 cursor-pointer group"
                     style={{ left: pos.x, top: pos.y, transform: "translate(-50%, -50%)" }}
                   >
@@ -357,14 +171,14 @@ export default function FailureLabPage() {
           </Panel>
 
           <Panel className="p-4 order-2 lg:col-span-6">
-            <SectionTitle>Live Metrics</SectionTitle>
+            <SectionTitle>Run metrics · latest incident times</SectionTitle>
             <div className="grid grid-cols-3 gap-3 mb-4">
-              <StatCard title="Detection Time" value={(currentExp?.detection_time_ms ?? 0).toFixed(0) + " ms"} color="cyan" />
-              <StatCard title="Recovery Time" value={(currentExp?.recovery_time_ms ?? 0).toFixed(0) + " ms"} color="emerald" />
+              <StatCard title="Detection Time" value={currentExp?.detection_time_ms ? currentExp.detection_time_ms.toFixed(1) + " ms" : "—"} color="cyan" />
+              <StatCard title="Recovery Time" value={currentExp?.recovery_time_ms ? currentExp.recovery_time_ms.toFixed(1) + " ms" : "—"} color="emerald" />
               <StatCard title="Tasks Interrupted" value={currentExp?.tasks_interrupted ?? 0} color="amber" />
-              <StatCard title="Tasks Recovered" value={currentExp?.tasks_recovered ?? 0} color="emerald" />
+              <StatCard title="Reassigned or complete" value={currentExp?.tasks_recovered ?? 0} color="emerald" />
               <StatCard title="Completed Deliveries" value={currentExp?.completed_deliveries ?? 0} color="cyan" />
-              <StatCard title="Throughput" value={currentExp?.throughput?.toFixed(2) ?? 0} color="amber" />
+              <StatCard title="Throughput / min" value={currentExp?.throughput?.toFixed(2) ?? 0} color="amber" />
             </div>
             <div className="space-y-2">
               <div className="flex justify-between text-xs p-2 rounded bg-black/30 border border-steel/30">
@@ -376,7 +190,7 @@ export default function FailureLabPage() {
                 <span className="font-mono text-gray-300">{currentExp?.total_distance?.toFixed(1) ?? 0}m</span>
               </div>
               <div className="flex justify-between text-xs p-2 rounded bg-black/30 border border-steel/30">
-                <span className="text-gray-400">Collision Events</span>
+                <span className="text-gray-400">Traffic conflicts</span>
                 <span className="font-mono text-gray-300">{currentExp?.collision_events ?? 0}</span>
               </div>
               <div className="flex justify-between text-xs p-2 rounded bg-black/30 border border-steel/30">
@@ -387,49 +201,14 @@ export default function FailureLabPage() {
           </Panel>
 
           <Panel className="p-4 order-3 lg:col-span-12">
-            <SectionTitle>Event Log</SectionTitle>
+            <SectionTitle>Failure and reassignment history</SectionTitle>
             <div className="max-h-64 overflow-y-auto space-y-1 font-mono text-xs bg-black/30 p-3 rounded border border-steel/30">
               {logs.map((l, i) => <div key={i}>{l}</div>)}
-              {logs.length === 0 && <div className="text-gray-500">Waiting for experiment...</div>}
+              {logs.length === 0 && <div className="text-gray-500">No failure or assignment events yet.</div>}
             </div>
           </Panel>
 
-          {expA || expB ? (
-            <Panel className="p-4 order-3 lg:col-span-12">
-              <SectionTitle>Comparison Dashboard</SectionTitle>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="border-b border-steel/40">
-                    <tr>
-                      <th className="pb-2 text-gray-500 uppercase">Metric</th>
-                      <th className="pb-2 text-gray-500 uppercase">A — Centralized</th>
-                      <th className="pb-2 text-gray-500 uppercase">B — Decentralized</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[
-                      { label: "Failure Detection Time", a: expA?.detection_time_ms, b: expB?.detection_time_ms, unit: "ms" },
-                      { label: "Recovery Time", a: expA?.recovery_time_ms, b: expB?.recovery_time_ms, unit: "ms" },
-                      { label: "Tasks Interrupted", a: expA?.tasks_interrupted, b: expB?.tasks_interrupted, unit: "" },
-                      { label: "Tasks Recovered", a: expA?.tasks_recovered, b: expB?.tasks_recovered, unit: "" },
-                      { label: "Completed Deliveries", a: expA?.completed_deliveries, b: expB?.completed_deliveries, unit: "" },
-                      { label: "Avg Delivery Time", a: expA?.avg_delivery_time, b: expB?.avg_delivery_time, unit: "s" },
-                      { label: "Throughput", a: expA?.throughput, b: expB?.throughput, unit: "" },
-                      { label: "Total Distance", a: expA?.total_distance, b: expB?.total_distance, unit: "m" },
-                      { label: "Collision Events", a: expA?.collision_events, b: expB?.collision_events, unit: "" },
-                      { label: "Deadlock Events", a: expA?.deadlock_events, b: expB?.deadlock_events, unit: "" },
-                    ].map((m) => (
-                      <tr key={m.label} className="border-b border-steel/10">
-                        <td className="py-2 text-gray-300">{m.label}</td>
-                        <td className="py-2 font-mono text-gray-300">{m.a != null ? m.a + m.unit : "—"}</td>
-                        <td className="py-2 font-mono text-gray-300">{m.b != null ? m.b + m.unit : "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Panel>
-          ) : null}
+
         </div>
       </div>
 
