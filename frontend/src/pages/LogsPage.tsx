@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react"
-import { useSimStore } from "@/store/simulation"
 import { getLogs } from "@/services/api"
-import { Panel, SectionTitle, Divider, Badge } from "@/components/ui"
-import { FileText, Search, AlertCircle, Activity } from "lucide-react"
+import { Panel, Badge } from "@/components/ui"
+import { FileText } from "lucide-react"
 
 const SEV_COLOR: Record<string, string> = {
   info: "bg-cyan-500/20 text-cyan-400 border border-cyan-500/30",

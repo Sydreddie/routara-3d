@@ -9,6 +9,71 @@ const openRoute = async (page,path) => {
   await expect(page.locator('main')).not.toHaveText('Loading...')
 }
 
+test('warehouse shortcuts, filters and compact dialog controls',async({page})=>{
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('response',r=>{if(r.status()>=400)errors.push(r.url())})
+  await page.setViewportSize({width:390,height:844})
+  await openRoute(page,'warehouse')
+  await button(page,'3D warehouse').click()
+  const dock=page.locator('.camera-dock')
+  await expect(dock).toBeVisible()
+  await expect(page.locator('canvas')).toBeVisible()
+  const map=await page.locator('canvas').boundingBox()
+  const bounds=await dock.boundingBox()
+  expect(bounds.y).toBeGreaterThanOrEqual(map.y+map.height-1)
+  expect(bounds.x+bounds.width).toBeLessThanOrEqual(390)
+  for(const [name,path] of [['Fleet','fleet'],['Failure Lab','failure-lab']]){
+    await button(page,name).click()
+    await expect(page).toHaveURL('/'+path)
+    await page.goBack()
+  }
+  await openRoute(page,'delivery')
+  for(const name of ['Cancel','Close dialog']){
+    await button(page,'+ New Delivery').click()
+    const dialog=page.getByRole('dialog')
+    await expect(dialog).toBeInViewport({ratio:0.98})
+    expect(await dialog.evaluate(e=>e.scrollWidth-e.clientWidth)).toBe(0)
+    await button(dialog,name).click()
+    await expect(dialog).toHaveCount(0)
+  }
+  for(const [path,placeholder,empty] of [
+    ['coordination','Filter robot, task or decision','No matching decisions.'],
+    ['communication','Filter events by robot, task or type','No matching events.']
+  ]){
+    await openRoute(page,path)
+    await page.getByPlaceholder(placeholder).fill('absent-robot-9999')
+    await expect(page.getByText(empty)).toBeVisible()
+  }
+  await openRoute(page,'logs')
+  await button(page,'Pause updates').click()
+  await button(page,'Resume updates').click()
+  await expect(button(page,'Pause updates')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('notification filters fit mobile and dismissal restores focus',async({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  await openRoute(page,'')
+  const trigger=page.getByTitle('Robot activity notifications')
+  const panel=page.getByRole('region',{name:'Robot notifications'})
+  for(const action of ['escape','close','clear']){
+    await trigger.click()
+    await expect(panel).toBeInViewport({ratio:1})
+    for(const name of ['CRITICAL','WARNING','SUCCESS','INFO','ALL']){
+      const filter=button(panel,name)
+      await filter.click()
+      await expect(filter).toHaveAttribute('aria-pressed','true')
+    }
+    expect(await panel.evaluate(e=>e.scrollWidth-e.clientWidth)).toBe(0)
+    if(action==='escape') await page.keyboard.press('Escape')
+    if(action==='close') await button(panel,'Close notifications').click()
+    if(action==='clear') await panel.getByTitle('Clear notifications').click()
+    await expect(panel).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+  }
+})
+
 test('tablet navigation keeps names beside icons and renders the overview scene',async({page})=>{
   await page.setViewportSize({width:774,height:732})
   await openRoute(page,'')
@@ -33,6 +98,7 @@ test('layout and accessible controls across all twelve routes', async ({page})=>
       await expect(page).toHaveURL('/'+path)
       await expect(page.locator('main')).not.toHaveText('Loading...')
       await expect(page.locator('main')).not.toBeEmpty()
+      await expect(page.locator('main h1')).toHaveCount(1)
       if(path==='analytics') await expect(page.locator('.recharts-wrapper').first()).toBeVisible()
       if(['','failure-lab','scenario'].includes(path)) await expect(page.locator('canvas').first()).toBeVisible()
       const problems=await page.evaluate(async()=>{
@@ -193,4 +259,111 @@ test('task and delivery registers share filters, cancellation and stock',async({
     await expect(page.locator('tbody')).toContainText('CANCELLED')
     await page.getByTitle('Resume simulation').click()
   }
+})
+
+test('zone recovery and invalid requests',async({page,request})=>{
+  const count=(await state(request)).tasks.length
+  await page.route('**/api/locations',r=>r.fulfill({status:403}))
+  await page.goto('/')
+  await page.getByRole('link',{name:'New delivery'}).click()
+  const submit=button(page,'Confirm & Watch Delivery')
+  await expect(submit).toBeDisabled()
+  await expect(button(page,'Retry destinations')).toBeVisible()
+  await page.unroute('**/api/locations')
+  await button(page,'Retry destinations').click()
+  await expect(submit).toBeEnabled()
+  await page.getByLabel('Cargo Type').selectOption('carton')
+  await page.getByLabel('Destination',{exact:true}).selectOption({index:1})
+  let alerts=0
+  page.on('dialog',d=>{alerts++;return d.accept()})
+  for(const [name,bad,good] of [['Cargo Name',' ','Box'],['Quantity','0','1'],['Quantity','1.5','2'],['Weight (kg)','-1','1']]){
+    const field=page.getByLabel(name,{exact:true})
+    await field.fill(bad)
+    await submit.click()
+    await field.fill(good)
+  }
+  expect(alerts).toBe(4)
+  expect((await state(request)).tasks.length).toBe(count)
+  await button(page.getByRole('dialog'),'Cancel').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('socket recovery, reload and overview links',async({page,request})=>{
+  await request.post(api+'/api/simulation/reset')
+  const sockets=[]
+  await page.routeWebSocket('**/ws',ws=>{ws.connectToServer();sockets.push(ws)})
+  await openRoute(page,'')
+  await page.getByTitle('Start simulation').click()
+  await expect.poll(async()=>(await state(request)).running).toBe(true)
+  await sockets[0].close({code:1011,reason:'QA interruption'})
+  await expect.poll(()=>sockets.length,{timeout:15000}).toBeGreaterThan(1)
+  await expect(page.getByText('Live feed',{exact:true})).toBeVisible()
+  await page.reload()
+  await expect(page.getByTitle('Pause simulation')).toBeEnabled()
+  const row=page.locator('.fleet-row').first()
+  for(const pressed of ['true','false']){
+    await row.click()
+    await expect(row).toHaveAttribute('aria-pressed',pressed)
+  }
+  for(const [name,path] of [[/^Inspect/,'fleet'],[/^System logs/,'logs'],[/^Scenarios/,'scenario']]){
+    await page.locator('main').getByRole('link',{name}).click()
+    await expect(page).toHaveURL('/'+path)
+    await page.goBack()
+  }
+  await page.goto('/analytics')
+  await expect(page.locator('.recharts-wrapper')).toHaveCount(4)
+  const response=page.waitForResponse(r=>r.url().endsWith('/api/analytics'))
+  await button(page,'Refresh').click()
+  expect((await response).ok()).toBe(true)
+})
+
+test('scenario selectors, validation, active failure and reassignment through completion',async({page,request})=>{
+  const post=async path=>expect((await request.post(api+'/api/'+path)).ok()).toBe(true)
+  await post('simulation/reset')
+  await openRoute(page,'scenario')
+  const main=page.locator('main')
+  page.setDefaultTimeout(6500)
+  const product=main.getByRole('combobox',{name:/product/i})
+  const pickup=main.getByRole('combobox',{name:/pickup location/i})
+  await product.selectOption('ITEM-002')
+  await expect(pickup).toHaveValue('ITEM-002')
+  await pickup.selectOption('ITEM-003')
+  await expect(product).toHaveValue('ITEM-003')
+  const dest=main.getByRole('combobox',{name:/destination/i})
+  const [value]=await dest.selectOption({index:1})
+  await expect(dest).toHaveValue(value)
+  await button(page,'Refresh').click()
+  await openRoute(page,'warehouse')
+  await page.getByLabel('Delivery destination').selectOption('DELIVERY-ZONE-01')
+  const submit=button(page,'Confirm Delivery')
+  const deadline=page.locator('input[type=datetime-local]')
+  await deadline.fill('2020-01-01T00:00')
+  await submit.click()
+  await expect(page.getByText('Select a deadline in the future.')).toBeVisible()
+  await deadline.fill('')
+  await page.getByLabel('Quantity').fill('99999')
+  await submit.click()
+  await expect(page.getByText(/Quantity must be a whole/)).toBeVisible()
+  expect((await state(request)).tasks).toHaveLength(0)
+  await page.getByLabel('Quantity').fill('1')
+  await submit.click()
+  const task=async()=>(await state(request)).tasks[0]
+  await expect.poll(async()=> (await task())?.assigned_robot_id).toBeTruthy()
+  const first=(await task()).assigned_robot_id
+  await post('failure/robot/'+first)
+  await expect.poll(async()=> (await task()).assigned_robot_id || first).not.toBe(first)
+  const next=(await task()).assigned_robot_id
+  await post('failure/robot/'+first+'/recover')
+  await button(page,'4x').click()
+  await page.reload()
+  await expect(page.getByText('Live feed',{exact:true})).toBeVisible()
+  await expect.poll(async()=> (await task()).status,{timeout:60000}).toBe('COMPLETED')
+  expect((await task()).assigned_robot_id).toBe(next)
+  await openRoute(page,'tasks')
+  await expect(page.locator('tbody')).toContainText('COMPLETED')
+  await openRoute(page,'logs')
+  await page.getByPlaceholder('Search events...').fill('TASK_REDISTRIBUTED')
+  await expect(page.locator('tbody')).toContainText('TASK_REDISTRIBUTED')
+  await page.getByLabel('Severity').selectOption({index:1})
+  await expect(page.getByLabel('Severity')).not.toHaveValue('')
 })

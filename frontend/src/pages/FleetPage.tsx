@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import { useSimStore } from "@/store/simulation"
 import { useNavigate } from "react-router-dom"
-import { getDashboardStats, simState } from "@/services/api"
-import { Panel, SectionTitle, Divider, StatCard, Btn, Badge } from "@/components/ui"
+import { simState } from "@/services/api"
+import { Panel, Btn, Badge } from "@/components/ui"
 import { robotColor } from "@/lib/robotVisuals"
 import {
-  Bot, Activity, Battery, MapPin, Clock, Wifi, Package, RefreshCw,
-  Navigation, Gauge, Radio, Crosshair, Route as RouteIcon,
+  Activity, Battery, MapPin, Clock, Wifi, Package, RefreshCw,
+  Navigation, Gauge, Radio, Crosshair, Route as RouteIcon
 } from "lucide-react"
 
 const STATE_META: Record<string, { cls: string; dot: string }> = {
@@ -317,15 +317,6 @@ function RobotMonitor({ robotId, onClose, onFocus }: { robotId: string; onClose:
         </div>
       </div>
     </Panel>
-  )
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <div className="text-[9px] text-gray-500 uppercase tracking-wider">{label}</div>
-      <div className="text-xs text-gray-300 font-mono truncate max-w-[150px]">{value}</div>
-    </div>
   )
 }
 

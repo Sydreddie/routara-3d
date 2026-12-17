@@ -2512,9 +2512,10 @@ class SimulationEngine:
                 if self.scenario:
                     self._scenario_log("Network link restored; fleet communications re-established", "success")
         self._process_pending_tasks()
+        # Inspect stalled agents before idle handling clears their WAITING state.
+        self._detect_deadlocks()
         self._update_robots()
         self._detect_centralized_collision()
-        self._detect_deadlocks()
         collided_duplicate_ids = set(
             (self.centralized_duplicate or {}).get("robot_ids", [])
         )

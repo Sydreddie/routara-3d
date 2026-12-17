@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react"
 import { useSimStore } from "@/store/simulation"
 import { listTasks, cancelTask } from "@/services/api"
-import { Panel, SectionTitle, Divider, Btn, Badge } from "@/components/ui"
-import { Package, RefreshCw, Clock, Bot } from "lucide-react"
+import { Panel, SectionTitle, Btn, Badge } from "@/components/ui"
+import { RefreshCw } from "lucide-react"
 
 const STATUS_COLOR: Record<string, string> = {
   PENDING: "bg-amber-500/20 text-amber-400 border border-amber-500/30",

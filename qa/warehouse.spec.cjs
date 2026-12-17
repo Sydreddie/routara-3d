@@ -47,10 +47,24 @@ test('keyboard focus stays in the request dialog and returns to the opener',asyn
   await page.keyboard.press('Escape')
   await expect(opener).toBeFocused()
 })
+test('location retry restores pickups and destinations in 3D',async({page})=>{
+  await page.route('**/api/warehouse/locations',route=>route.fulfill({status:403}))
+  await page.goto('/warehouse')
+  await button(page,'3D warehouse').click()
+  await expect(page.getByLabel('Pickup location',{exact:true})).toBeDisabled()
+  await page.unroute('**/api/warehouse/locations')
+  await button(page,'Retry locations').click()
+  await page.getByLabel('Pickup location',{exact:true}).selectOption('ITEM-002')
+  await expect(page.getByLabel('Inventory product')).toHaveValue('ITEM-002')
+  await page.getByLabel('Delivery destination').selectOption('DELIVERY-ZONE-02')
+  await expect(button(page,'Confirm Delivery')).toBeEnabled()
+  await expect(page.locator('button[data-location]')).toHaveCount(17)
+})
+
 test('interrupted order never disables a live socket or retries a write',async({page})=>{
   let posts=0
   await page.route('**/*',route=>{
-    if(route.request().url()!==api+'/api/delivery' || route.request().method()!=='POST') return route.fallback()
+    if(new URL(route.request().url()).pathname!=='/api/delivery' || route.request().method()!=='POST') return route.fallback()
     posts++
     return posts===1 ? route.abort() : route.fulfill({status:422,json:{detail:'Invalid pickup'}})
   })

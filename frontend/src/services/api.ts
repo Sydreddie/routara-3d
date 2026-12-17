@@ -1,7 +1,9 @@
 import { useSimStore } from "@/store/simulation"
-import type { Task, DeliveryCreate } from "@/types"
+import type { DeliveryCreate } from "@/types"
 
-const API_BASE = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000"
+const backend = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000"
+// Use the dev server's API proxy when Vite picks a different local port.
+const API_BASE = import.meta.env.DEV && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(backend) ? "" : backend
 const WS_URL = import.meta.env.VITE_WS_URL || "ws://127.0.0.1:8000/ws"
 
 let ws: WebSocket | null = null

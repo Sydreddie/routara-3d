@@ -390,6 +390,15 @@ html:not(.theme-light) #root .bg-graphite-light {background-color:var(--surface)
   .app-toolbar>div:first-child {flex-wrap:wrap}
   .app-toolbar {justify-content:flex-start}
 }
+#root .notification-panel {background:var(--surface);overflow-wrap:anywhere}
+#root .notification-panel button {padding-inline:8px;min-height:32px}
+#root :is(.notification-panel,main) :is(.text-\[8px\],.text-\[9px\],.text-\[10px\],.text-\[11px\]):not([data-location]) {
+  font-size:12px;line-height:1.4
+}
+#root .camera-dock select {font-size:13px;min-height:32px}
+@media(pointer:coarse), (max-width:900px) {
+  #root .notification-panel button,#root .camera-dock select {min-height:44px}
+}
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }

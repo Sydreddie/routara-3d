@@ -7,7 +7,7 @@ import { Panel, SectionTitle, Divider, Btn, Badge } from "@/components/ui"
 import InteractiveWarehouse from "@/warehouse/WarehouseScene"
 import CameraButtons from "@/warehouse/CameraButtons"
 import {
-  AlertTriangle, Play, RefreshCw, Bot, Truck, Activity, CheckCircle2, XCircle,
+  AlertTriangle, Play, RefreshCw, Bot, Truck, Activity, XCircle
 } from "lucide-react"
 
 type Def = { name: string; description: string; method?: string }

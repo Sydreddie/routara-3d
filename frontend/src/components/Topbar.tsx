@@ -12,7 +12,6 @@ export default function Topbar({ pages, active }: { pages: any[]; active: string
     simSpeed,
     setSpeed,
     toggleFullscreen,
-    fullscreen,
     sidebarOpen,
     setSidebarOpen,
   } = useSimStore()

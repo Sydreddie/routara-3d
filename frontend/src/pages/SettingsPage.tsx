@@ -1,6 +1,6 @@
 import { useSimStore } from "@/store/simulation"
-import { Panel, SectionTitle, Divider, Btn } from "@/components/ui"
-import { Bot, Truck, ShieldAlert, Palette, Monitor, Check } from "lucide-react"
+import { Panel, SectionTitle, Divider } from "@/components/ui"
+import { Palette, Check } from "lucide-react"
 
 export default function SettingsPage() {
   const { theme, setTheme, showPaths, showLabels, togglePaths, toggleLabels } = useSimStore()

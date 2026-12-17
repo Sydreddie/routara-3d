@@ -8,7 +8,6 @@ interface SimulationStore {
   // connection
   connected: boolean
   connectionState: ConnectionState
-  wsUrl: string
   // state
   sim: SimState | null
   stats: DashboardStats | null
@@ -52,7 +51,6 @@ export const useSimStore = create<SimulationStore>()(
     (set) => ({
       connected: false,
       connectionState: "connecting",
-      wsUrl: "ws://127.0.0.1:8000/ws",
       sim: null,
       stats: null,
       robots: [],

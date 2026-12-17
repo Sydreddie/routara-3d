@@ -1,7 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom"
 import { lazy, Suspense, useEffect } from "react"
 import { useSimStore } from "@/store/simulation"
-import { connectWebSocket, simStart, simState } from "@/services/api"
+import { connectWebSocket, simState } from "@/services/api"
 import Sidebar from "@/components/Sidebar"
 import Topbar from "@/components/Topbar"
 import { Truck, Bot, Package, Activity, Network, ShieldAlert, LayoutDashboard, BarChart, FileText, Settings, AlertTriangle, MapPinned } from "lucide-react"

@@ -2,30 +2,20 @@
  * Failure Resilience Lab
  * Decentralized failure resilience monitoring with live telemetry.
  */
-import { useEffect, useState, useCallback, useRef } from "react"
+import { useState } from "react"
 import { useSimStore } from "@/store/simulation"
 import {
-  createExperiment, listExperiments, completeExperiment,
-  injectRobotFailure, recoverRobot, crashController, controllerFailover,
-  simState, simPause, simResume, simStop, simSpeed,
+  injectRobotFailure, recoverRobot, crashController, controllerFailover
 } from "@/services/api"
-import { Panel, SectionTitle, Divider, StatCard, Btn } from "@/components/ui"
+import { Panel, SectionTitle, StatCard, Btn } from "@/components/ui"
 import InteractiveWarehouse from "@/warehouse/WarehouseScene"
 import CameraButtons from "@/warehouse/CameraButtons"
 import {
-  ShieldAlert, Play, Pause, RefreshCw, AlertCircle, ShieldCheck,
-  Download, BarChart, Activity, Monitor, Cpu, Network, Radio, Truck, X, MessageSquare,
+  ShieldAlert, Radio
 } from "lucide-react"
 
-type Mode = "CENTRALIZED" | "DECENTRALIZED"
-
-const NODE_POSITIONS = [
-  { x: 20, y: 10 }, { x: 80, y: 10 }, { x: 140, y: 10 },
-  { x: 50, y: 70 }, { x: 110, y: 70 },
-]
-
 export default function FailureLabPage() {
-  const { setSpeed, simSpeed, setSelectedRobot, robots, sim, tasks, selectedTask, setSelectedTask } = useSimStore()
+  const { setSelectedRobot, robots, sim, tasks, selectedTask, setSelectedTask } = useSimStore()
   const [trackOnly, setTrackOnly] = useState(true)
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState("")

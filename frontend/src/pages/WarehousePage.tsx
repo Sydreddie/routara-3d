@@ -10,7 +10,7 @@ import { Panel, Btn, SectionTitle, Divider } from "@/components/ui"
 import type { InventoryItem } from "@/types"
 import {
   Plus, MapPin, ShieldAlert, Bot as BotIcon, Package, Radio,
-  CheckCircle2, CircleDot, Truck, Waypoints, Gauge, AlertTriangle,
+  CheckCircle2, CircleDot, Truck, Waypoints, AlertTriangle
 } from "lucide-react"
 
 const CONNECTION_META: Record<ConnectionState, { label: string; dot: string; text: string; border: string }> = {
@@ -68,7 +68,7 @@ export default function WarehousePage() {
   const [view, setView] = useState<"2D" | "3D">("2D")
   const navigate = useNavigate()
   const {
-    robots, tasks, sim, connected, connectionState, simSpeed, setSpeed,
+    robots, tasks, sim, connected, connectionState,
     setSelectedRobot, selectedRobot, showPaths, togglePaths,
     showLabels, toggleLabels,
   } = useSimStore()
@@ -86,11 +86,24 @@ export default function WarehousePage() {
   const [trackedTaskId, setTrackedTaskId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const [locationFailed, setLocationFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    let active = true
     listWarehouseLocations().then((data) => {
-      setPickupLocations(data?.pickup || [])
-      setLocations((data?.destinations || []).filter((location: WarehouseDestination) => !location.zone_id?.startsWith("BUFFER")))
-    }).catch(() => {})
+      if (!active) return
+      const destinations = data?.destinations?.filter((location: WarehouseDestination) => !location.zone_id?.startsWith("BUFFER"))
+      if (!data?.pickup?.length || !destinations?.length) {
+        setLocationFailed(true)
+        return
+      }
+      setPickupLocations(data.pickup)
+      setLocations(destinations)
+    }).catch(() => { if (active) setLocationFailed(true) })
+    return () => { active = false }
+  }, [attempt])
+
+  useEffect(() => {
     listInventory().then((rows) => setInventoryFallback(rows || [])).catch(() => {})
   }, [])
 
@@ -217,8 +230,9 @@ export default function WarehousePage() {
     <div className="h-full w-full flex flex-col overflow-auto">
       <div className="flex-1 flex flex-col lg:flex-row lg:min-h-0">
         {/* Map */}
-        <div className={`min-w-0 p-3 flex flex-col gap-2 ${fullscreen ? "fixed inset-0 z-50 bg-graphite" : "flex-1"}`}>
+        <div className={`min-w-0 p-3 flex flex-col gap-2 ${fullscreen ? "fixed inset-0 z-50 bg-graphite overflow-y-auto" : "flex-1"}`}>
           <div className="map-toolbar flex flex-wrap items-center gap-2">
+            <h1 className="sr-only">Live warehouse</h1>
             {(["2D", "3D"] as const).map((mode) => (
               <button type="button" key={mode} aria-pressed={view === mode} onClick={() => setView(mode)}
                 className={`rounded border px-3 py-2 text-sm focus-visible:outline focus-visible:outline-cyan-300 ${view === mode ? "border-cyan-400 text-cyan-300" : "border-steel text-gray-300"}`}>
@@ -246,11 +260,10 @@ export default function WarehousePage() {
               selected: { pickup: pickup?.location_id, destination: destination?.location_id || destination?.zone_id },
               pick: (kind, location) => kind === "pickup" ? pickPickup(location) : pickDestination(location),
             }} />
-            <div className="camera-dock absolute bottom-3 left-3 right-3 z-20 w-fit max-w-[95%]"><CameraButtons /></div>
           </>}
 
           {/* Warehouse status overlay */}
-          <div className="pointer-events-none absolute left-5 top-5 z-20 flex flex-col gap-2">
+          <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-col gap-2 [&>div]:max-w-full [&>div]:flex-wrap">
             <div className={`inline-flex w-fit items-center gap-2 rounded-lg border px-3 py-1.5 text-xs backdrop-blur ${meta.border}`}>
               <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
               <span className={meta.text}>{meta.label}</span>
@@ -261,11 +274,11 @@ export default function WarehousePage() {
             <div className="inline-flex w-fit items-center gap-2 rounded-lg border border-steel/40 bg-graphite/85 px-3 py-1.5 text-[10px] text-gray-400 backdrop-blur">
               <CircleDot size={12} className={collisionCount > 0 ? "text-amber-400" : "text-emerald-400"} />
               {collisionCount} traffic conflict{collisionCount === 1 ? "" : "s"}
-              <span className="text-gray-600">·</span>
-              {view === "3D" ? "Drag to orbit · right-drag to pan · scroll to zoom" : "Select a robot or location"}
+              {view === "3D" ? <span className="hidden md:inline">· Drag to orbit · right-drag to pan · scroll to zoom</span> : "· Select a robot or location"}
             </div>
           </div>
           </div>
+          {view === "3D" && <div className="camera-dock w-fit max-w-full"><CameraButtons /></div>}
         </div>
 
         {/* Control panel */}
@@ -325,7 +338,8 @@ export default function WarehousePage() {
 
             <div>
               <label className="mb-1 block text-[11px] text-gray-400">Pickup location</label>
-              <select aria-label="Pickup location" className="input-field w-full" value={pickup?.location_id || ""} onChange={(e) => pickPickup(pickupLocations.find((p: any) => p.location_id === e.target.value))}>
+              <select disabled={!pickupLocations.length} aria-label="Pickup location" className="input-field w-full" value={pickup?.location_id || ""} onChange={(e) => pickPickup(pickupLocations.find((p: any) => p.location_id === e.target.value))}>
+                {!pickupLocations.length && <option value="">{locationFailed ? "Locations unavailable" : "Loading pickup locations…"}</option>}
                 {pickupLocations.map((loc: any) => <option key={loc.location_id} value={loc.location_id}>{loc.rack_id || loc.label} · {inventory.find(item=>item.item_id===loc.item_id)?.available ?? loc.available} avail</option>)}
               </select>
             </div>
@@ -335,7 +349,7 @@ export default function WarehousePage() {
                 <MapPin size={13} />
                 {destination ? `${destination.label} · R${destination.row} C${destination.col}` : "Click a marker on the map"}
               </div>
-              <select aria-label="Delivery destination" className="input-field w-full" value={destination?.zone_id || ""} onChange={(e) => {
+              <select disabled={!locations.length} aria-label="Delivery destination" className="input-field w-full" value={destination?.zone_id || ""} onChange={(e) => {
                 setDestination(locations.find((l) => l.zone_id === e.target.value) || null)
                 setError(null)
               }}>
@@ -356,7 +370,10 @@ export default function WarehousePage() {
                     {loc.label}
                   </button>
                 ))}
-                {locations.length === 0 && <span className="text-[10px] text-gray-500">Loading backend locations…</span>}
+                {locationFailed && <div role="alert" className="col-span-2 text-sm">
+                  Could not load warehouse locations.
+                  <button className="btn-ghost mt-2" onClick={() => { setLocationFailed(false); setAttempt(n => n + 1) }}>Retry locations</button>
+                </div>}
               </div>
             </div>
 

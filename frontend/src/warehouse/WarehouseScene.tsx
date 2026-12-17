@@ -10,7 +10,7 @@ import {
   Component, createContext, useContext, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react"
 import { Canvas, useFrame, useThree } from "@react-three/fiber"
-import { Html, Line, OrbitControls } from "@react-three/drei"
+import { Line, OrbitControls } from "@react-three/drei"
 import { useSimStore } from "@/store/simulation"
 import type { Robot } from "@/types"
 import { listLocations } from "@/services/api"
@@ -299,7 +299,7 @@ function Walls() {
 }
 
 function RackUnit({ x, z, width, depth, height, levels = 3 }: { x: number; z: number; width: number; depth: number; height: number; levels?: number }) {
-  const { matSteel, matSteelDark, matCardboard } = useContext(Materials)!
+  const { matSteel, matCardboard } = useContext(Materials)!
   const levelH = height / (levels + 0.55)
   const bays = Math.max(1, Math.round(width / 1.85))
   const rows = Math.max(1, Math.round(depth / 1.85))
@@ -729,44 +729,6 @@ function RobotPath({ robot, showPaths }: { robot: Robot; showPaths: boolean }) {
   )
 }
 
-// ---------- Destination marker ----------
-interface Dest {
-  x: number
-  z: number
-  valid: boolean
-  row: number
-  col: number
-  reason?: string
-}
-
-function DestinationMarker({ dest }: { dest: Dest }) {
-  const color = dest.valid ? "#10b981" : "#ef4444"
-  return (
-    <group position={[dest.x, 0.03, dest.z]}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.62, 0.95, 40]} />
-        <meshBasicMaterial color={color} transparent opacity={0.9} side={THREE.DoubleSide} depthWrite={false} />
-      </mesh>
-      <mesh position={[0, 0.85, 0]}>
-        <cylinderGeometry args={[0.055, 0.16, 1.6, 16]} />
-        <meshBasicMaterial color={color} transparent opacity={0.85} />
-      </mesh>
-      <mesh position={[0, 0.5, 0]}>
-        <coneGeometry args={[0.22, 0.5, 20]} />
-        <meshBasicMaterial color={color} transparent opacity={0.9} />
-      </mesh>
-      <Html center distanceFactor={26} position={[0, 1.75, 0]} style={{ pointerEvents: "none" }}>
-        <div
-          className={`whitespace-nowrap rounded px-2 py-1 text-[10px] font-semibold shadow-lg ${
-            dest.valid ? "bg-emerald-500 text-black" : "bg-rose-600 text-white"
-          }`}
-        >
-          {dest.valid ? `DELIVER TO R${dest.row} C${dest.col}` : dest.reason || "Invalid destination"}
-        </div>
-      </Html>
-    </group>
-  )
-}
 
 function Equipment({ fixture: f }: { fixture: Fixture }) {
   const { matWood, matCardboard, matSteelDark } = useContext(Materials)!

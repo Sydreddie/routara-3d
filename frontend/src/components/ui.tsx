@@ -36,12 +36,6 @@ export function Badge({ className = "", children }: { className?: string; childr
 }
 
 export function StatCard({ title, value, sub, color = "cyan", trend }: { title: string; value: React.ReactNode; sub?: string; color?: "cyan" | "emerald" | "amber" | "rose"; trend?: "up" | "down" }) {
-  const colors: Record<string, string> = {
-    cyan: "border-cyan-500/40 bg-cyan-500/5 text-cyan-400",
-    emerald: "border-emerald-500/40 bg-emerald-500/5 text-emerald-400",
-    amber: "border-amber-500/40 bg-amber-500/5 text-amber-400",
-    rose: "border-rose-600/40 bg-rose-600/5 text-rose-400",
-  }
   return (
     <div className="p-3 rounded border border-steel/40 bg-graphite-light text-gray-100">
       <div className="flex justify-between items-start mb-1">

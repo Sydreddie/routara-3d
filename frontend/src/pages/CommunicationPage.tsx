@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { useSimStore } from "@/store/simulation"
 import { getLogs, getNetwork, setNetworkMode } from "@/services/api"
 import { Panel, SectionTitle, Badge, Btn } from "@/components/ui"
-import { Bot, Wifi, Radio, Activity, RefreshCw, AlertTriangle, ArrowUp, ArrowDown } from "lucide-react"
+import { Bot, Radio, RefreshCw, ArrowUp, ArrowDown } from "lucide-react"
 
 type Ev = {
   timestamp?: string
@@ -32,14 +32,8 @@ const COLOR: Record<string, string> = {
 
 const MODES = ["online", "offline", "delayed", "lossy"] as const
 
-function latencyClass(ms: number) {
-  if (ms >= 900) return "text-rose-400"
-  if (ms >= 200) return "text-amber-400"
-  return "text-emerald-400"
-}
-
 export default function CommunicationPage() {
-  const { robots, sim, connected, setState } = useSimStore()
+  const { robots, sim, connected } = useSimStore()
   const [events, setEvents] = useState<Ev[]>([])
   const [network, setNetwork] = useState<any>(null)
   const [busy, setBusy] = useState<string | null>(null)

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useSimStore } from "@/store/simulation"
-import { Panel, SectionTitle, Divider, Badge, Btn } from "@/components/ui"
-import { Activity, Network, Bot, ShieldCheck, Cpu, RefreshCw, CheckCircle2, XCircle, Radio } from "lucide-react"
+import { Panel, SectionTitle, Badge } from "@/components/ui"
+import { Activity, Network, Bot, ShieldCheck, Cpu, CheckCircle2, XCircle, Radio } from "lucide-react"
 
 type Ev = {
   timestamp?: string
@@ -36,7 +36,7 @@ const COLOR: Record<string, string> = {
 export default function CoordinationPage() {
   const { robots, sim, connected } = useSimStore()
   const [query,setQuery] = useState("")
-  const [tick, setTick] = useState(0)
+  const [, setTick] = useState(0)
 
   // Re-render heartbeat-age text once a second without inventing data.
   useEffect(() => {
@@ -48,7 +48,7 @@ export default function CoordinationPage() {
   const mode = sim?.mode || "DECENTRALIZED"
 
   const decisionEvents = useMemo(
-    () => events.filter((e) => [e.robot_id,e.task_id,e.event_type,e.description].join(" ").toLowerCase().includes(query.toLowerCase()) && [
+    () => events.filter((e) => [e.robot_id,e.task_id,e.event_type,e.description].join(" ").toLowerCase().includes(query.trim().toLowerCase()) && [
       "BID_SUBMITTED", "TASK_ASSIGNED", "TASK_REDISTRIBUTED", "TASK_HANDOFF",
       "COLLISION_AVOIDED", "DEADLOCK_DETECTED", "DEADLOCK_RECOVERY",
       "REROUTING", "CENTRAL_DISPATCH", "NO_FEASIBLE_ROBOT",
@@ -172,7 +172,7 @@ export default function CoordinationPage() {
                 </div>
               ))}
               {decisionEvents.length === 0 && (
-                <div className="text-gray-500">No coordination decisions yet. Start the simulation or place a delivery.</div>
+                <div className="text-gray-500">{query.trim() ? "No matching decisions." : "No coordination decisions yet. Start the simulation or place a delivery."}</div>
               )}
             </div>
           </Panel>

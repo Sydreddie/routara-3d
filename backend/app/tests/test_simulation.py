@@ -1146,3 +1146,22 @@ def test_unreachable_pickup_does_not_dispatch():
     task["bid_retry_at"] = 0
     eng._process_pending_tasks()
     assert task["assigned_robot_id"]
+
+def test_watchdog_and_persisted_recovery():
+    from app.database import SessionLocal
+    from app.services.simulation_engine import EventLog, InventoryItem
+    eng = _fleet_engine("DECENTRALIZED")
+    assert not eng.inject_robot_failure("NO-SUCH-ROBOT")
+    eng.start_scenario("deadlock")
+    try:
+        eng._tick(0.1)
+        with SessionLocal() as db:
+            assert db.query(EventLog).filter_by(event_type="DEADLOCK_RECOVERY").count() == 1
+            item = next(iter(eng.inventory.values()))
+            assert eng._deduct_inventory({"item_id": item["item_id"], "quantity": 1})
+            assert db.query(InventoryItem).filter_by(item_id=item["item_id"]).one().available == item["available"]
+        for _ in range(5):
+            eng._tick(0.1)
+        assert all(a.state not in ("WAITING", "REROUTING") for a in eng.agents.values())
+    finally:
+        eng.stop()

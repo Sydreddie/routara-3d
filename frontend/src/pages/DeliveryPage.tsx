@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { useSimStore } from "@/store/simulation"
 import { listTasks, createDelivery, cancelTask, listLocations, simStart, simState } from "@/services/api"
 import { Panel, SectionTitle, Divider, Btn, Badge, InputField } from "@/components/ui"
-import { Truck, Package, Clock, AlertCircle, RefreshCw, Bot, Plus, X } from "lucide-react"
+import { Truck, RefreshCw, Plus, X } from "lucide-react"
 
 const STATUS_COLOR: Record<string, string> = {
   PENDING: "bg-amber-500/20 text-amber-400 border border-amber-500/30",
@@ -30,6 +30,8 @@ export default function DeliveryPage() {
     [t.task_id,t.cargo_name,t.assigned_robot_id,t.destination_label].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
   const [open, setOpen] = useState(() => new URLSearchParams(location.search).has("new"))
   const [locations, setLocations] = useState<Location[]>([])
+  const [zoneError, setZoneError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState({
     cargo_name: "Electronics Carton",
@@ -61,14 +63,18 @@ export default function DeliveryPage() {
 
 
   useEffect(() => {
+    let active = true
     listLocations()
       .then((locs: Location[]) => {
+        if (!active) return
         const valid = Array.isArray(locs) ? locs : []
+        setZoneError(!valid.length)
         setLocations(valid)
         if (valid.length) setForm((f) => ({ ...f, zone_id: f.zone_id || valid[0].zone_id }))
       })
-      .catch(() => {})
-  }, [])
+      .catch(() => { if (active) setZoneError(true) })
+    return () => { active = false }
+  }, [attempt])
 
   const selectedZone = locations.find((l) => l.zone_id === form.zone_id) || locations[0]
 
@@ -261,18 +267,22 @@ export default function DeliveryPage() {
               </div>
               <div>
                 <label htmlFor="delivery-zone_id" className="text-xs text-gray-400 block mb-1">Destination</label>
-                <select id="delivery-zone_id" className="input-field" value={form.zone_id} onChange={(e) => setForm({ ...form, zone_id: e.target.value })}>
+                <select id="delivery-zone_id" disabled={!locations.length} className="input-field" value={form.zone_id} onChange={(e) => setForm({ ...form, zone_id: e.target.value })}>
+                  {!locations.length && <option value="">{zoneError ? "Destinations unavailable" : "Loading destinations…"}</option>}
                   {locations.map((l) => (
                     <option key={l.zone_id} value={l.zone_id}>
                       {l.label} (R{l.row} C{l.col})
                     </option>
                   ))}
                 </select>
+                {zoneError && <div role="alert" className="mt-2 text-sm">Could not load destinations.
+                  <button className="btn-ghost ml-2" onClick={() => { setZoneError(false); setAttempt(n => n + 1) }}>Retry destinations</button>
+                </div>}
               </div>
               <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/5 p-3 text-[11px] text-gray-400">
                 Confirm to track this order in the Failure Resilience Lab with the 3D map and event feed.
               </div>
-              <div className="flex justify-end gap-2 pt-1">
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
                 <Btn disabled={creating} onClick={() => setOpen(false)} variant="ghost">Cancel</Btn>
                 <Btn onClick={handleCreate} variant="primary" disabled={creating || !selectedZone}>
                   {creating ? "Dispatching…" : "Confirm & Watch Delivery"}
