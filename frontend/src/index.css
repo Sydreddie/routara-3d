@@ -3,6 +3,8 @@
 @tailwind utilities;
 
 @layer base {
+  :is(a[href],button,summary,select,label[for],label:has(input[type=checkbox]),input[type=checkbox],input[type=radio],[role=button],[role=tab],[role=switch]) {cursor:pointer}
+  :disabled,[aria-disabled=true] {cursor:not-allowed}
   :root {
     --bg: #1a1b1e;
     --panel: #25262b;
@@ -166,14 +168,14 @@
 .theme-light ::-webkit-scrollbar-track { background: #e2e8f0; }
 .theme-light ::-webkit-scrollbar-thumb { background: #94a3b8; }
 
-body {font-family: 'Segoe UI', system-ui,sans-serif;font-variant-numeric:tabular-nums}
+body {font-family: 'IBM Plex Sans Variable', 'Segoe UI', system-ui,sans-serif;font-variant-numeric:tabular-nums}
 html:not(.theme-light) aside, html:not(.theme-light) header {background:#151719}
 html:not(.theme-light) .text-gray-500, html:not(.theme-light) .text-gray-600 {color:#9ba6af}
 .rounded-xl,.rounded-lg {border-radius:6px}
 #root button, #root .shadow-lg, #root .shadow-2xl {box-shadow:none}
 #root button {border-radius:4px}
 #root :focus-visible {outline:2px solid #22b8cf;outline-offset:2px}
-main h1 {font-size:21px!important;font-weight:600!important;letter-spacing:-.02em}
+main h1 {font-size:clamp(22px,1.9vw,30px)!important;font-weight:600!important;letter-spacing:-.02em}
 main h1 svg {display:none}
 main th {letter-spacing:.05em;font-weight:600;text-align:left}
 main :is(td,th) {padding:9px 10px}
@@ -182,7 +184,22 @@ main thead {background:rgb(130 155 170/.07)}
 html:not(.theme-light) select option {background:#1b1e21;color:white}
 html:not(.theme-light) .text-cyan-400 {color:#62c4d1}
 html:not(.theme-light) .bg-cyan-500 {background:#36b9ca}
-@media(max-width:1000px){header {overflow-x:auto} header>div {flex-shrink:0}}
+@media(min-width:768px) and (max-width:1100px) {
+  #root .app-nav {width:198px}
+  .app-nav nav {padding-inline:8px}
+  .app-nav .nav-item svg {flex-shrink:0}
+  .app-nav .nav-item span {line-height:1.25}
+}
+@media(max-width:1000px) {
+  .app-toolbar {padding-inline:10px}
+  .app-toolbar>div {gap:6px}
+  .app-toolbar>div:last-child>div.flex {padding-inline:5px;gap:3px}
+}
+@media(max-width:580px) {
+  .app-toolbar {height:auto;padding-block:7px;gap:5px;flex-wrap:wrap}
+  .app-toolbar>div:last-child {display:contents}
+  .app-toolbar>div:last-child>div.flex:first-child {order:1;width:100%;justify-content:center}
+}
 
 header button:disabled {opacity:.4;cursor:not-allowed}
 main aside .input-field {padding:6px 8px;font-size:13px}
@@ -190,3 +207,198 @@ main aside .btn {min-height:30px}
 html:not(.theme-light) main .bg-black\/30 {background:#16191c}
 main thead th {color:#99a5b1}
 main [class*=shadow-] {box-shadow:none}
+
+/* Shared workspace palette and controls */
+:root {
+  --workspace:#111211;
+  --surface:#1e201f;
+  --chrome:#171918;
+  --line:#383c39;
+  --ink:#f6f5f0;
+  --muted:#b9bcb7;
+  --signal:#ffab62;
+  --signal-ink:#211509;
+  --selected:#302820;
+  --highlight:#303532;
+}
+.theme-light {
+  --workspace:#efefeb;
+  --surface:#fffefa;
+  --chrome:#f8f8f4;
+  --line:#cfcec6;
+  --ink:#22241f;
+  --muted:#535951;
+  --signal:#a9430b;
+  --signal-ink:#fff;
+  --selected:#ffebdb;
+  --highlight:#e4eaf0;
+}
+#root, #root main {background:var(--workspace);color:var(--ink)}
+#root .app-nav, #root .app-toolbar, #root main aside {
+  background:var(--chrome)!important;
+  border-color:var(--line)!important;
+}
+#root .surface, #root .panel, #root dialog {
+  background:var(--surface)!important;
+  border:1px solid var(--line);
+  border-radius:10px;
+}
+.brand-detail {color:var(--signal);letter-spacing:0}
+.nav-heading {
+  margin:22px 12px 8px;
+  color:var(--muted);
+  font:600 10px/1.4 'IBM Plex Sans Variable',sans-serif;
+  text-transform:uppercase;
+  letter-spacing:.14em;
+}
+.nav-item {
+  display:flex;align-items:center;gap:9px;padding:10px 9px;
+  margin:2px 0;color:var(--muted);font-size:13.5px;font-weight:500;
+  border-radius:6px;
+}
+.nav-item:hover, .fleet-row:hover, .fleet-row[aria-pressed=true] {
+  background:var(--highlight);color:var(--ink);
+}
+.nav-item[aria-current=page] {
+  color:var(--signal);background:var(--selected);
+  box-shadow:inset 3px 0 var(--signal);
+}
+@media(max-height:820px) {
+  .nav-heading {margin-top:14px}
+  .nav-item {padding-block:7px}
+}
+#root .btn-primary, #root button.bg-cyan-500, #root .app-toolbar button[aria-pressed=true] {
+  background:var(--signal);color:var(--signal-ink);box-shadow:none;font-weight:600;
+}
+#root :is(.btn-primary,button.bg-cyan-500):hover:not(:disabled) {filter:brightness(1.09)}
+#root :is(.btn,.btn-ghost,.btn-primary,.input-field) {border-radius:6px}
+#root .input-field {background:var(--workspace);border-color:var(--line);color:var(--ink)}
+#root :focus-visible {outline:2px solid var(--signal);outline-offset:2px;box-shadow:none}
+#root main th {font-size:11px;font-weight:600;color:var(--muted);padding-block:11px}
+#root main td {font-size:13px}
+#root main tr {border-color:var(--line)}
+.section-heading {font-size:16px;line-height:1.4;font-weight:600;letter-spacing:-.015em;color:var(--ink)}
+.overview-stats {
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+  padding:14px 0;background:var(--surface);border:1px solid var(--line);border-radius:10px;
+}
+.overview-stats>div {padding:0 clamp(12px,1.45vw,28px);border-left:1px solid var(--line)}
+.overview-stats>div:first-child {border:0}
+.overview-stats dt,.overview-empty {color:var(--muted);font-size:13px}
+.overview-stats dd {display:flex;align-items:baseline;flex-wrap:wrap;column-gap:10px;font-size:26px;font-weight:600;letter-spacing:-.03em}
+.overview-stats small {font-size:12px;color:var(--muted);font-weight:400;letter-spacing:0}
+.fleet-row {
+  width:100%;display:grid;grid-template-columns:82px 1fr 82px;
+  font-size:13px;text-align:left;align-items:center;border-bottom:1px solid var(--line);
+  padding:14px 2px;gap:5px;
+}
+.fleet-row i {height:9px;width:9px;border-radius:3px}
+.charge {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.charge meter {width:43px;height:11px}
+.charge meter::-webkit-meter-bar {border:0;background:var(--line)}
+.charge meter::-webkit-meter-optimum-value {background:#42bc98}
+.floor-reset {position:absolute;z-index:15;bottom:12px;left:12px;padding:9px;background:var(--surface);border:1px solid var(--line)}
+.view-switch {padding:3px;background:var(--workspace);border-radius:6px}
+.view-switch button {display:flex;align-items:center;gap:6px;font-size:13px;padding:4px 10px;color:var(--muted)}
+#root .map-toolbar button[aria-pressed], #root .view-switch button {border:1px solid transparent}
+#root .map-toolbar button[aria-pressed=true]:first-child,
+#root .map-toolbar button[aria-pressed=true]:nth-child(2),
+#root .view-switch button[aria-pressed=true] {
+  border-color:var(--signal);color:var(--signal);background:var(--selected)
+}
+.map-toolbar {padding:2px 0 6px}
+.camera-dock>div {background:var(--chrome);border:1px solid var(--line);padding:7px}
+.camera-dock button {min-height:32px;min-width:32px}
+@media(max-width:900px) {
+  .overview-stats {grid-template-columns:repeat(3,1fr);row-gap:12px}
+}
+@media(max-width:550px) {
+  .overview-stats {grid-template-columns:repeat(2,1fr)}
+  .fleet-row {grid-template-columns:72px 1fr 78px}
+}
+.mode-picker {display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.mode-picker select {background:var(--surface);border:1px solid var(--line);padding:7px 8px;border-radius:5px;color:var(--ink)}
+.field-label {display:grid;gap:5px;min-width:0;font-size:12px;color:var(--muted)}
+.filter-row {display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-bottom:18px}
+.filter-row>label:first-child {flex:1 1 270px;max-width:384px}
+.filter-row>label:nth-child(2) {flex:1 1 160px;max-width:240px}
+.readings {border-block:1px solid var(--line);padding-block:10px}
+#root .readings>div {background:transparent!important;border:0;border-left:1px solid var(--line);border-radius:0;min-width:0}
+#root .readings>div:first-child {border:0}
+#root .readings>div>div:last-child {color:var(--ink)!important;font-weight:550}
+.scenario-register {border-top:1px solid var(--line)}
+.scenario-register section {display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 8px;border-bottom:1px solid var(--line)}
+.scenario-register section>div:first-child {flex:1 1 300px}
+.scenario-register section.active-run {background:var(--selected);box-shadow:inset 3px 0 var(--signal)}
+.run-actions {width:min(100%,375px)}
+.run-actions button {font-size:13px}
+html:not(.theme-light) #root :is(.text-gray-500,.text-gray-600,.text-gray-400) {color:var(--muted)}
+html:not(.theme-light) #root .bg-graphite-light {background-color:var(--surface)}
+#root .surface .surface {border:0;border-radius:0;border-top:1px solid var(--line)}
+#root .surface[role=button]:hover {border-color:var(--signal)}
+#root header :disabled {cursor:not-allowed}
+#root .app-toolbar button[aria-pressed] {transition:none}
+#root :is(button,a[href],summary):active:not(:disabled) {filter:brightness(.88)}
+#root input[type=checkbox] {accent-color:var(--signal)}
+#root .animate-pulse {animation:none}
+.theme-light #root :is(.text-gray-400,.text-gray-500,.text-gray-600) {color:var(--muted)!important}
+.theme-light #root :is(.text-cyan-300,.text-cyan-400,.text-cyan-500,.text-cyan-200) {color:#075568!important}
+.theme-light #root :is(.text-emerald-300,.text-emerald-400,.text-emerald-500) {color:#07553d!important}
+.theme-light #root :is(.text-amber-300,.text-amber-400,.text-amber-500,.text-amber-200) {color:#773607!important}
+.theme-light #root :is(.text-rose-300,.text-rose-400,.text-rose-500) {color:#901930!important}
+.theme-light #root button[data-location] {color:white!important}
+.theme-light #root button:is(.bg-rose-600,.bg-emerald-600,.bg-cyan-500) {color:#fff!important}
+#root button.bg-rose-600 {background:#b22039}
+#root button.bg-emerald-600 {background:#096546}
+#root .recharts-cartesian-axis-tick-value {fill:var(--muted)}
+#root .recharts-tooltip-wrapper {color:#fff}
+#root main>div {min-width:0}
+#root main .grid>* {min-width:0}
+#root main .overflow-x-auto {max-width:100%}
+#root main .overflow-x-auto table {min-width:650px}
+@media(max-width:1150px) {
+  .app-toolbar {padding-inline:8px;gap:6px;flex-wrap:wrap;height:auto;min-height:64px;padding-block:6px}
+  .app-toolbar>div {gap:5px}
+  .app-toolbar>div:last-child>div.flex {padding-inline:4px;gap:3px}
+  .mode-picker {gap:4px}
+  .mode-picker select {padding-inline:4px}
+}
+@media(max-width:900px) {
+  .app-toolbar>div:first-child>div {display:none}
+  .overview-stats {grid-template-columns:repeat(5,1fr)}
+  .overview-stats dd {font-size:21px}
+  .overview-stats small {display:block;width:100%}
+}
+@media(max-width:700px) {
+  .overview-stats {grid-template-columns:repeat(3,1fr)}
+  #root main>div.p-6,#root .overview {padding:12px}
+  #root main .surface.p-5 {padding:14px}
+  #root main .flex.justify-between, #root main .flex:has(>.field-label) {flex-wrap:wrap;row-gap:8px}
+  .app-toolbar>div:first-child {flex:1 1 auto}
+  #root main .text-2xl {overflow-wrap:anywhere}
+  #root main .font-mono {overflow-wrap:anywhere}
+  #root .app-toolbar {justify-content:start}
+  #root .app-toolbar>div:last-child {display:contents}
+  #root .app-toolbar>div:last-child>div.flex:first-child {order:1;width:auto}
+}
+@media(pointer:coarse), (max-width:900px) {
+  #root :is(button:not([data-location]),select,input:not([type=checkbox]),summary,.nav-item,.btn-primary,.btn-ghost) {min-height:44px;min-width:44px}
+  .camera-dock>div {flex-wrap:wrap}
+  .app-toolbar .mode-picker select {max-width:145px}
+  .app-toolbar>div:last-child>div.flex:first-child span {display:none}
+  .app-toolbar>div:last-child>div.flex {padding:0}
+  .app-toolbar>div:first-child {flex-wrap:wrap}
+  .app-toolbar {justify-content:flex-start}
+}
+#root .notification-panel {background:var(--surface);overflow-wrap:anywhere}
+#root .notification-panel button {padding-inline:8px;min-height:32px}
+#root :is(.notification-panel,main) :is(.text-\[8px\],.text-\[9px\],.text-\[10px\],.text-\[11px\]):not([data-location]) {
+  font-size:12px;line-height:1.4
+}
+#root .camera-dock select {font-size:13px;min-height:32px}
+@media(pointer:coarse), (max-width:900px) {
+  #root .notification-panel button,#root .camera-dock select {min-height:44px}
+}
+@media(prefers-reduced-motion:reduce) {
+  *,*::before,*::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}

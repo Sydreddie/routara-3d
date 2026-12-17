@@ -8,6 +8,7 @@ import {
   GRID_PX,
   GRID_WIDTH_PX,
   LAYOUT_ZONES,
+  DISTRICTS,
   RACK_BLOCKS,
   SUPPORT_COLUMNS,
   ZONE_STYLE,
@@ -58,6 +59,8 @@ export default function Warehouse2D({
   showLegend = true,
 }: Warehouse2DProps) {
   const floorId = useId()
+  const facility = useSimStore(s => s.sim?.facility)
+  const racks = facility?.racks ?? RACK_BLOCKS
   const robots = useSimStore((s) => s.robots)
   const selectedRobot = useSimStore((s) => s.selectedRobot)
   const showPaths = useSimStore((s) => s.showPaths)
@@ -116,15 +119,15 @@ export default function Warehouse2D({
         {/* Clear circulation aisles */}
         <g opacity={0.72}>
           <rect x={CELL_PX} y={13 * CELL_PX} width={GRID_WIDTH_PX - 2 * CELL_PX} height={3 * CELL_PX} fill="#132131" />
-           {[7, 14, 21, 28, 35].map((col) => (
+           {(facility ? [8, 15, 26, 35] : [7, 14, 21, 28, 35]).map((col) => (
             <rect key={col} x={col * CELL_PX} y={CELL_PX} width={2 * CELL_PX} height={GRID_PX - 2 * CELL_PX} fill="#132131" />
           ))}
         </g>
 
         {/* Storage racks with shelves */}
-        {RACK_BLOCKS.map(({ id, rect }, index) => {
+        {racks.map(({ id, rect, levels }, index) => {
           const box = rectPx(rect)
-          const shelfCount = 4
+          const shelfCount = levels ?? 4
           return (
             <g key={`${id}-${index}`}>
               <rect
@@ -133,7 +136,7 @@ export default function Warehouse2D({
                 width={box.width - 8}
                 height={box.height - 8}
                 rx={4}
-                fill="#28384d"
+                fill={box.width > box.height ? "#554537" : "#36434b"}
                 stroke="#64748b"
                 strokeWidth={1.2}
                 strokeOpacity={0.8}
@@ -171,11 +174,25 @@ export default function Warehouse2D({
         })}
 
         {/* Steel support columns */}
-        {SUPPORT_COLUMNS.map(({ row, col }) => {
+        {!facility && SUPPORT_COLUMNS.map(({ row, col }) => {
           const { sx, sy } = cellToSvg(row, col)
           return <rect key={`${row}-${col}`} x={sx - 6} y={sy - 6} width={12} height={12} rx={2} fill="#475569" stroke="#94a3b8" strokeWidth={1} opacity={0.7} />
         })}
 
+        {facility?.fixtures.map(f => {
+          const b = rectPx(f)
+          const repeat = f.kind === "roller" ? 18 : f.colMax - f.colMin + 1
+          return <g key={f.rowMin+"-"+f.colMin}>
+            <rect {...b} fill={f.kind === "pallet" ? "#815e3f" : "#3e5259"} stroke="#ffbd70" strokeWidth={2} />
+            {Array.from({length:repeat},(_,i)=><rect key={i} x={b.x+i*b.width/repeat+4} y={b.y+5}
+              width={b.width/repeat-8} height={b.height-10} fill={f.kind==="roller" ? "#cbd5dc" : "#ffffff2e"} />)}
+          </g>
+        })}
+        {facility && DISTRICTS.map(d => {
+          const {sx,sy} = cellToSvg(d.row,d.col)
+          return <text key={d.name} x={sx} y={sy} textAnchor="middle" fill="#ffcf95" fontSize={21}
+            fontWeight={600} letterSpacing={1.5}>{d.name}</text>
+        })}
         {/* Visual zones from the backend grid definition */}
         {LAYOUT_ZONES.map((zone) => {
           const box = rectPx(zone)
@@ -229,7 +246,7 @@ export default function Warehouse2D({
           // Inventory rows/cols are the navigable aisle pickup cells used by
           // routing. Render the marker over the physical rack instead of at
           // the staging/aisle cell, so every rack has one obvious marker.
-          const rack = RACK_BLOCKS.find(({ id }) => `RACK-${id}` === location.rack_id)
+          const rack = racks.find(({ id }) => `RACK-${id}` === location.rack_id)
           const markerCell = rack
             ? {
                 row: (rack.rect.rowMin + rack.rect.rowMax) / 2,
@@ -336,7 +353,7 @@ export default function Warehouse2D({
           <g
             key={robot.robot_id}
             transform={`translate(${sx} ${sy})`}
-            style={{ transition: "transform 320ms linear", cursor: "pointer" }}
+            style={{ cursor: "pointer" }}
             role="button" tabIndex={0} aria-pressed={isSelected} aria-label={"Inspect "+robot.robot_id}
             onKeyDown={e=>{ if(e.key==="Enter" || e.key===" "){e.preventDefault();pickRobot(robot.robot_id)} }}
             onClick={() => pickRobot(robot.robot_id)}
@@ -345,12 +362,13 @@ export default function Warehouse2D({
             {(robot.state === "WAITING" || robot.state === "FAILED" || robot.state === "OFFLINE") && (
               <circle r={compact ? 22 : 27} fill="none" stroke={accent} strokeWidth={2} strokeDasharray="4 4" opacity={0.85} />
             )}
-            <circle r={compact ? 13 : 16} fill={color} opacity={0.22} />
-            <circle r={compact ? 9 : 11} fill={color} stroke="#0d1117" strokeWidth={2} />
             <g transform={`rotate(${angle})`}>
-              <path d="M 0 -16 L 5 -7 L -5 -7 Z" fill={color} stroke="#0d1117" strokeWidth={1.5} />
+              <rect x={-15} y={-12} width={30} height={25} rx={5} fill={color} stroke="#030608" strokeWidth={2}/>
+              <rect x={-12} y={-8} width={24} height={16} rx={2} fill="#172025"/>
+              <path d="M0 -18 L7 -7 H-7 Z" fill="#fff" stroke="#101010" strokeWidth={1.5}/>
+              <rect x={-10} y={9} height={3} width={20*Math.max(0,Math.min(1,robot.battery/100))} fill="#fff" />
             </g>
-            <circle r={2.4} fill="#0d1117" />
+            <circle r={4.5} fill={accent} />
             {robot.state === "FAILED" || robot.state === "OFFLINE" ? (
               <g stroke="#fecaca" strokeWidth={2}>
                 <line x1={-5} y1={-5} x2={5} y2={5} />
@@ -362,7 +380,7 @@ export default function Warehouse2D({
                 x={0}
                 y={compact ? 25 : 30}
                 textAnchor="middle"
-                fontSize={compact ? 10 : 12}
+                fontSize={compact ? 20 : 23}
                 fontWeight={700}
                 fill="#e2e8f0"
                 style={{ paintOrder: "stroke", stroke: "#0d1117", strokeWidth: 3 }}
@@ -404,7 +422,7 @@ export default function Warehouse2D({
 }
 
 export function RobotTelemetry({ robot }: { robot: Robot }) {
-  const direction = robot.direction || "—"
+  const direction = robot.direction?.replace("—","Stopped") || "Stopped"
   const speed = (robot.actual_speed ?? robot.speed ?? 0).toFixed(2)
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">

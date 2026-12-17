@@ -48,6 +48,18 @@ export default function NotificationCenter() {
   const events = useSimStore((s) => s.sim?.recent_events || [])
   const [notes, setNotes] = useState<Note[]>([])
   const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setOpen(false)
+        trigger.current?.focus()
+      }
+    }
+    window.addEventListener("keydown", escape)
+    return () => window.removeEventListener("keydown", escape)
+  }, [open])
   const [filter, setFilter] = useState<"ALL" | Severity>("ALL")
   const seen = useRef<Set<string>>(new Set())
   const mountedAt = useRef(Date.now())
@@ -70,6 +82,11 @@ export default function NotificationCenter() {
         severity: (e.severity || "").toUpperCase() === "CRITICAL" ? "CRITICAL" : severityOf(e.event_type),
       })
     }
+    // Retain a rolling history across overlapping telemetry snapshots.
+    const limit = Math.max(512, events.length * 2)
+    if (seen.current.size > limit) {
+      seen.current = new Set(Array.from(seen.current).slice(-limit))
+    }
     if (fresh.length) setNotes((old) => [...fresh.reverse(), ...old].slice(0, 120))
   }, [events])
 
@@ -84,7 +101,7 @@ export default function NotificationCenter() {
       <button
         onClick={() => setOpen((v) => !v)}
         className="relative p-2 text-gray-400 hover:text-white hover:bg-steel/30 rounded-lg transition-colors"
-        title="Robot activity notifications"
+        ref={trigger} aria-expanded={open} title="Robot activity notifications"
       >
         <Bell size={18} />
         {unread > 0 && (
@@ -97,27 +114,28 @@ export default function NotificationCenter() {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-11 z-50 w-[420px] max-w-[calc(100vw-24px)] rounded-xl border border-steel/50 bg-graphite-light shadow-2xl overflow-hidden">
+          <section aria-label="Robot notifications" className="notification-panel fixed right-3 top-16 z-50 w-[420px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-76px)] rounded-lg border border-steel/50 bg-graphite-light shadow-2xl overflow-y-auto">
             <div className="flex items-center gap-2 px-3 py-2 border-b border-steel/40">
               <Bell size={14} className="text-cyan-400" />
-              <span className="text-xs font-bold text-white">Live Notifications</span>
+              <h2 className="text-sm font-semibold text-white">Live notifications</h2>
               <span className="text-[10px] text-gray-500">{notes.length}</span>
               <button
-                onClick={() => { setNotes([]); setOpen(false) }}
+                onClick={() => { setNotes([]); setOpen(false); trigger.current?.focus() }}
                 className="ml-auto flex items-center gap-1 text-[10px] text-gray-400 hover:text-white"
                 title="Clear notifications"
               >
                 <CheckCheck size={12} /> Clear
               </button>
-              <button onClick={() => setOpen(false)} className="text-gray-500 hover:text-white">
+              <button aria-label="Close notifications" onClick={() => { setOpen(false); trigger.current?.focus() }} className="text-gray-500 hover:text-white">
                 <X size={14} />
               </button>
             </div>
 
-            <div className="flex gap-1 px-3 py-2 border-b border-steel/30">
+            <div className="flex flex-wrap gap-1 px-3 py-2 border-b border-steel/30">
               {(["ALL", "CRITICAL", "WARNING", "SUCCESS", "INFO"] as const).map((f) => (
                 <button
                   key={f}
+                  aria-pressed={filter === f}
                   onClick={() => setFilter(f)}
                   className={`px-2 py-1 rounded text-[9px] font-semibold border ${
                     filter === f ? "bg-cyan-500/20 text-cyan-300 border-cyan-500/50" : "text-gray-500 border-steel/30 hover:text-gray-300"
@@ -128,7 +146,7 @@ export default function NotificationCenter() {
               ))}
             </div>
 
-            <div className="max-h-[420px] overflow-y-auto divide-y divide-steel/20">
+            <div className="divide-y divide-steel/20">
               {visible.map((n) => {
                 const s = STYLE[n.severity]
                 const Icon = s.icon
@@ -136,7 +154,7 @@ export default function NotificationCenter() {
                   <div key={n.key} className="px-3 py-2 flex gap-2 hover:bg-black/20">
                     <Icon size={13} className={`${s.cls} mt-0.5 shrink-0`} />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className={`px-1.5 py-0.5 rounded border text-[8px] font-bold ${s.badge}`}>{n.severity}</span>
                         <span className="text-[10px] font-mono text-cyan-300">{n.event_type}</span>
                         {n.robot_id && <span className="text-[10px] text-gray-400">{n.robot_id}</span>}
@@ -155,7 +173,7 @@ export default function NotificationCenter() {
                 </div>
               )}
             </div>
-          </div>
+          </section>
         </>
       )}
     </div>

@@ -8,7 +8,6 @@ interface SimulationStore {
   // connection
   connected: boolean
   connectionState: ConnectionState
-  wsUrl: string
   // state
   sim: SimState | null
   stats: DashboardStats | null
@@ -52,7 +51,6 @@ export const useSimStore = create<SimulationStore>()(
     (set) => ({
       connected: false,
       connectionState: "connecting",
-      wsUrl: "ws://127.0.0.1:8000/ws",
       sim: null,
       stats: null,
       robots: [],
@@ -61,7 +59,7 @@ export const useSimStore = create<SimulationStore>()(
       logs: [],
       selectedRobot: null,
       selectedTask: null,
-      sidebarOpen: true,
+      sidebarOpen: typeof window === "undefined" || window.innerWidth >= 768,
       fullscreen: false,
       activePage: "overview",
       showPaths: true,
@@ -76,7 +74,9 @@ export const useSimStore = create<SimulationStore>()(
           const robots = s.robots || []
           const tasks = s.tasks || []
           return {
-            sim: s,
+            sim: s.facility && s.facility.revision === state.sim?.facility?.revision
+              ? { ...s, facility: state.sim.facility }
+              : s,
             simSpeed: s.speed,
             robots,
             tasks,

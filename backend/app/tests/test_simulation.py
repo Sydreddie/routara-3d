@@ -1085,3 +1085,83 @@ def test_mode_change_keeps_inflight_owner_and_route():
         assert robot.route
     finally:
         eng.stop()
+
+
+def test_facility_matches_routing_and_every_inventory_face_is_reachable():
+    grid = WarehouseGrid()
+    solids = set()
+    for rect in [r["rect"] for r in grid.facility["racks"]] + grid.facility["fixtures"]:
+        cells = {(r, c) for r in range(rect["rowMin"], rect["rowMax"]+1)
+                 for c in range(rect["colMin"], rect["colMax"]+1)}
+        assert cells and not cells & (solids | grid.restricted)
+        solids.update(cells)
+    assert solids == {(r, c) for r, c in grid.obstacles if 0 < r < 29 and 0 < c < 44}
+    assert not solids & grid.navigable
+    blocked = grid.obstacles | grid.restricted
+    targets = [(z["row"], z["col"]) for z in grid.get_valid_destinations()]
+    for target in targets:
+        assert grid.validate_destination(*target)["valid"]
+    for station in grid.charging_stations:
+        cell = station["grid_row"], station["grid_col"]
+        assert grid.grid_to_world(*cell) == (station["x"], station["z"])
+        targets.append(cell)
+    for rack in grid.racks:
+        face = grid.rack_pickup_points[rack.rack_id]
+        assert face in grid.navigable
+        assert rack.grid_col_min <= face[1] <= rack.grid_col_max
+        assert face[0] in (rack.grid_row_min-1, rack.grid_row_max+1)
+        for target in targets:
+            path = astar(face, target, grid.rows, grid.cols, blocked)
+            assert path and not blocked.intersection(path)
+
+
+def test_all_unavailable_then_one_robot_restored():
+    eng = _fleet_engine("DECENTRALIZED")
+    for robot_id in eng.agents:
+        assert eng.inject_robot_failure(robot_id)
+    task_id = _place_single_order(eng)
+    eng._process_pending_tasks()
+    task = eng.tasks[task_id]
+    assert task["status"] == "BIDDING" and not task["assigned_robot_id"]
+    assert not any(b["feasible"] for b in task["bids"])
+    assert eng.recover_robot("AMR-02")
+    task["bid_retry_at"] = 0
+    eng._process_pending_tasks()
+    assert task["assigned_robot_id"] == "AMR-02"
+
+
+def test_unreachable_pickup_does_not_dispatch():
+    eng = _fleet_engine("DECENTRALIZED")
+    task_id = _place_single_order(eng)
+    task = eng.tasks[task_id]
+    pickup = eng._lookup_inventory(task)
+    row, col = pickup["pickup_row"], pickup["pickup_col"]
+    walls = {(row+dr, col+dc) for dr, dc in ((1,0),(-1,0),(0,1),(0,-1))}
+    original = eng.grid.obstacles.copy()
+    eng.grid.obstacles.update(walls)
+    eng._process_pending_tasks()
+    assert task["status"] == "BIDDING" and not task["assigned_robot_id"]
+    assert all(b["reason"] == "No path to pickup" for b in task["bids"])
+    eng.grid.obstacles = original
+    task["bid_retry_at"] = 0
+    eng._process_pending_tasks()
+    assert task["assigned_robot_id"]
+
+def test_watchdog_and_persisted_recovery():
+    from app.database import SessionLocal
+    from app.services.simulation_engine import EventLog, InventoryItem
+    eng = _fleet_engine("DECENTRALIZED")
+    assert not eng.inject_robot_failure("NO-SUCH-ROBOT")
+    eng.start_scenario("deadlock")
+    try:
+        eng._tick(0.1)
+        with SessionLocal() as db:
+            assert db.query(EventLog).filter_by(event_type="DEADLOCK_RECOVERY").count() == 1
+            item = next(iter(eng.inventory.values()))
+            assert eng._deduct_inventory({"item_id": item["item_id"], "quantity": 1})
+            assert db.query(InventoryItem).filter_by(item_id=item["item_id"]).one().available == item["available"]
+        for _ in range(5):
+            eng._tick(0.1)
+        assert all(a.state not in ("WAITING", "REROUTING") for a in eng.agents.values())
+    finally:
+        eng.stop()

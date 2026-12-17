@@ -3,13 +3,7 @@
 45 x 30 cells. Each cell represents a navigable floor position.
 3D world coordinates <-> grid cell conversion is handled here.
 
-Layout design (rows x cols = 30 x 45):
-  - Perimeter walls at row 0, row 29, col 0, col 29.
-  - Four rack blocks separated by clear vertical aisles.
-  - One horizontal cross-aisle across the middle.
-  - Front staging area (rows 27-28) where robots wait / charge.
-  - Delivery zones in the back aisle (row 2) and front staging.
-  - Restricted zones (high voltage) kept off the aisles.
+The floor snapshot and routing obstacles are derived from the same footprints.
 """
 
 from __future__ import annotations
@@ -128,20 +122,22 @@ class WarehouseGrid:
             self.obstacles.add((r, 0))
             self.obstacles.add((r, cols - 1))
 
-        # Six vertical rack blocks, separated by two-column aisles.
-        rack_blocks = [
-            ("RACK-A", 2, 6),   # cols 2-6
-            ("RACK-B", 9, 13),  # cols 9-13
-            ("RACK-C", 16, 20), # cols 16-20
-            ("RACK-D", 23, 27), # cols 23-27
-            ("RACK-E", 30, 34), # cols 30-34
-            ("RACK-F", 37, 41), # cols 37-41
-        ]
-        for block_id, c0, c1 in rack_blocks:
-            # each block has a front half (rows 4-12) and back half (rows 16-24)
-            # with a gap at rows 13-15 forming a horizontal cross-aisle
-            self._add_rack(RackDef(f"{block_id}-01", 0.0, 0.0, 5.0, 10.0, 4, 4, 12, c0, c1))
-            self._add_rack(RackDef(f"{block_id}-02", 0.0, 0.0, 5.0, 10.0, 4, 16, 24, c0, c1))
+        # Inclusive row/column bounds. Leave rows 14 and 15 clear across
+        # the building and keep the original inventory faces on 3 and 25.
+        self.facility = {"revision": "fulfilment-1", "racks": [], "fixtures": []}
+        for name, r0, r1, c0, c1, levels in [
+            ("A-01", 4, 11, 5, 8, 4), ("B-01", 4, 8, 11, 15, 4),
+            ("C-01", 4, 11, 18, 19, 4), ("D-01", 4, 10, 24, 25, 4),
+            ("E-01", 4, 12, 30, 32, 4), ("F-01", 4, 9, 37, 40, 3),
+            ("A-02", 22, 24, 2, 7, 3), ("B-02", 21, 24, 10, 13, 3),
+            ("C-02", 18, 24, 17, 18, 4), ("D-02", 17, 24, 24, 25, 4),
+            ("E-02", 22, 24, 29, 34, 3), ("F-02", 23, 24, 37, 42, 2),
+        ]:
+            x, z = self.grid_to_world((r0+r1)/2, (c0+c1)/2)
+            self._add_rack(RackDef("RACK-"+name, x, z, (c1-c0+1)*self.cell_size,
+                                   (r1-r0+1)*self.cell_size, levels, r0, r1, c0, c1))
+            self.facility["racks"].append(dict(id=name, levels=levels,
+                rect=dict(rowMin=r0, rowMax=r1, colMin=c0, colMax=c1)))
 
         # Canonical aisle interaction point for every rack. These points are
         # shared by inventory, API task creation, bidding, routing and UI
@@ -154,11 +150,19 @@ class WarehouseGrid:
             f"RACK-{letter}-02": (25, col) for letter, col in rack_centres
         })
 
-        # Interior steel support columns in aisles (sparse)
-        for r in range(6, 24, 6):
-            for c in (7, 14, 21, 28, 35):
-                if (r, c) not in self.obstacles:
-                    self.obstacles.add((r, c))
+        for kind, r0, r1, c0, c1 in [
+            ("pallet", 10, 11, 11, 14), ("pallet", 6, 10, 2, 4),
+            ("pick", 17, 18, 4, 6), ("pick", 17, 18, 10, 12),
+            ("charge", 12, 12, 21, 22),
+            ("pack", 17, 18, 29, 31), ("roller", 17, 17, 32, 37),
+            ("pack", 17, 18, 38, 40), ("pallet", 20, 20, 37, 40),
+            ("pallet", 2, 2, 34, 37), ("pallet", 2, 2, 40, 42),
+            ("pallet", 11, 12, 38, 40),
+            ("column", 11, 11, 27, 27), ("column", 19, 19, 15, 15),
+        ]:
+            self.facility["fixtures"].append(dict(kind=kind, rowMin=r0, rowMax=r1,
+                                                   colMin=c0, colMax=c1))
+            self.obstacles.update((r, c) for r in range(r0, r1+1) for c in range(c0, c1+1))
 
         # --- Zones ---
         # Front staging / pickup zone (row 26-28, aisles)
@@ -197,8 +201,8 @@ class WarehouseGrid:
 
         # Charging station coordinates (world + grid)
         self.charging_stations = [
-            {"station_id": "CS-01", "x": 0.0, "z": -1.0, "grid_row": 13, "grid_col": 21},
-            {"station_id": "CS-02", "x": 2.0, "z": -1.0, "grid_row": 13, "grid_col": 22},
+            dict(station_id=f"CS-{i:02}", x=x, z=z, grid_row=13, grid_col=col)
+            for i, col in enumerate((21, 22), 1) for x, z in [self.grid_to_world(13, col)]
         ]
 
         # Delivery zone destination list (valid unloading locations) - world coords
@@ -221,6 +225,12 @@ class WarehouseGrid:
         for location in self.delivery_zones + self.pickup_zones:
             location["x"], location["z"] = self.grid_to_world(location["row"], location["col"])
 
+        for zone in self.zones.values():
+            zone.x, zone.z = self.grid_to_world((zone.grid_row_min + zone.grid_row_max)/2,
+                                                (zone.grid_col_min + zone.grid_col_max)/2)
+            zone.width = (zone.grid_col_max - zone.grid_col_min + 1) * self.cell_size
+            zone.depth = (zone.grid_row_max - zone.grid_row_min + 1) * self.cell_size
+        self.navigable.clear()
         # All non-obstacle interior cells are navigable
         for r in range(1, rows - 1):
             for c in range(1, cols - 1):
@@ -244,7 +254,7 @@ class WarehouseGrid:
         else:
             # Must be within 2 cells of a delivery zone
             in_zone = False
-            for z in self.delivery_zones:
+            for z in self.get_valid_destinations():
                 if abs(row - z["row"]) <= 2 and abs(col - z["col"]) <= 2:
                     in_zone = True
                     break

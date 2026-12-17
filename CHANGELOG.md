@@ -1,5 +1,8 @@
 # ROUTARA 3D · Local changes from 5ea14bc
 
+- Shared a 45 × 30 facility with 12 rack blocks and 14 fixtures between the simulation and warehouse views. Added route, recovery and browser regression tests.
+- Restored tablet navigation labels and staggered nearby robot IDs. Updated the dashboard, dispatch tools, telemetry, themes and camera controls.
+
 - Replaced the glowing letter tile with an original SVG route mark. Reduced sidebar width, removed false online text, restored desktop collapse and added connection and run status.
 - Built a live overview map, fleet register, open work summary and delivery shortcut. Preserved the detailed monitoring view.
 - Added camera fitting, smooth follow, interruption, marker suppression, less obstructed lighting, map preferences and in-app full screen. Added keyboard selection to SVG robots.

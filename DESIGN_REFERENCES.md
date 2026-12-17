@@ -14,3 +14,7 @@ The following product documentation and interfaces informed the second pass. The
 | [Isaac Sim basic usage](https://docs.isaacsim.omniverse.nvidia.com/latest/introduction/quickstart_isaacsim.html) | Camera navigation and playback serve separate purposes. | Keep view commands inside the canvas and simulation speed and pause in the shell. |
 
 Technical references included [Three.js OrbitControls](https://threejs.org/docs/pages/OrbitControls.html) and [React Three Fiber hooks](https://r3f.docs.pmnd.rs/api/hooks). Tailwind Plus required login. No gated assets were used.
+
+## Development branch visual update
+
+The operations view now opens on the live 3D floor with an adjacent 2D selector. Navigation groups daily operations, simulation tools and system pages. Battery meters and text values use telemetry. The warm accent marks selection and primary actions, while robot identity colors still match the map. IBM Plex Sans Variable ships locally via Fontsource under OFL-1.1. No external font request is required.

@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react"
-import { useSimStore } from "@/store/simulation"
 import { getLogs } from "@/services/api"
-import { Panel, SectionTitle, Divider, Badge } from "@/components/ui"
-import { FileText, Search, AlertCircle, Activity } from "lucide-react"
+import { Panel, Badge } from "@/components/ui"
+import { FileText } from "lucide-react"
 
 const SEV_COLOR: Record<string, string> = {
   info: "bg-cyan-500/20 text-cyan-400 border border-cyan-500/30",
@@ -14,6 +13,16 @@ const SEV_COLOR: Record<string, string> = {
 export default function LogsPage() {
   const [logs, setLogs] = useState<any[]>([])
   const [filter, setFilter] = useState("")
+
+  const [copyStatus, setCopyStatus] = useState("")
+  async function copyDescription(description: string) {
+    try {
+      await navigator.clipboard.writeText(description)
+      setCopyStatus("Description copied")
+    } catch {
+      setCopyStatus("Clipboard unavailable. Select the description and copy it manually.")
+    }
+  }
 
   const [severity, setSeverity] = useState("")
   const [paused, setPaused] = useState(false)
@@ -58,18 +67,21 @@ export default function LogsPage() {
       </div>
 
       <Panel className="p-5">
+        <p role="status" className="text-xs text-gray-300">{copyStatus}</p>
         {error && <p role="alert" className="text-amber-400">{error}</p>}
         <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
+          <label className="field-label">Severity
           <select className="input-field max-w-xs" aria-label="Severity" value={severity} onChange={e=>setSeverity(e.target.value)}>
             <option value="">All severities</option>
             {Array.from(new Set([severity,...logs.map(l=>l.severity)])).filter(Boolean).map(v=><option key={v}>{v}</option>)}
           </select>
+          </label>
+          <label className="field-label">Search log
+            <input className="input-field w-full max-w-md" placeholder="Search events..." value={filter} onChange={(e) => setFilter(e.target.value)} />
+          </label>
           <button className="btn-ghost" onClick={()=>setPaused(!paused)}>{paused ? "Resume updates" : "Pause updates"}</button>
           <button className="btn-ghost" disabled={!filtered.length} onClick={download}>Export JSON</button>
           {filtered.length} matches
-        </div>
-        <div className="mb-4">
-          <input className="input-field w-full max-w-md" placeholder="Search events..." value={filter} onChange={(e) => setFilter(e.target.value)} />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -88,12 +100,12 @@ export default function LogsPage() {
                 <tr key={l.id} className="border-b border-steel/10 hover:bg-black/10 transition-colors">
                   <td className="py-2 text-xs font-mono text-gray-400">{new Date(/(Z|[+-]\d\d:\d\d)$/.test(l.timestamp) ? l.timestamp : l.timestamp+"Z").toLocaleTimeString()}</td>
                   <td className="py-2 text-xs text-gray-300 font-mono">{l.event_type}</td>
-                  <td className="py-2 text-xs text-gray-300 font-mono">{l.robot_id || "—"}</td>
-                  <td className="py-2 text-xs text-gray-300 font-mono">{l.task_id || "—"}</td>
+                  <td className="py-2 text-xs text-gray-300 font-mono">{l.robot_id || "System"}</td>
+                  <td className="py-2 text-xs text-gray-300 font-mono">{l.task_id || "None"}</td>
                   <td className="py-2"><Badge className={SEV_COLOR[l.severity] || "bg-gray-500/20 text-gray-400"}>{l.severity}</Badge></td>
                   <td className="py-2 text-xs text-gray-300"><details><summary className="cursor-pointer">{l.description}</summary>
                     <div className="font-mono my-2">{l.timestamp} · #{l.id}</div>
-                    <button className="btn-ghost" onClick={()=>navigator.clipboard.writeText(l.description).catch(()=>alert("Clipboard unavailable"))}>Copy description</button>
+                    <button className="btn-ghost" onClick={()=>copyDescription(l.description)}>Copy description</button>
                   </details></td>
                 </tr>
               ))}

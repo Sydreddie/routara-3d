@@ -130,6 +130,7 @@ export interface DashboardStats {
 }
 
 export interface SimState {
+  facility?: import("../warehouse/layout2d").Facility
   mode: string
   running: boolean
   paused: boolean

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useSimStore } from "@/store/simulation"
-import { Panel, SectionTitle, Divider, Badge, Btn } from "@/components/ui"
-import { Activity, Network, Bot, ShieldCheck, Cpu, RefreshCw, CheckCircle2, XCircle, Radio } from "lucide-react"
+import { Panel, SectionTitle, Badge } from "@/components/ui"
+import { Activity, Network, Bot, ShieldCheck, Cpu, CheckCircle2, XCircle, Radio } from "lucide-react"
 
 type Ev = {
   timestamp?: string
@@ -36,7 +36,7 @@ const COLOR: Record<string, string> = {
 export default function CoordinationPage() {
   const { robots, sim, connected } = useSimStore()
   const [query,setQuery] = useState("")
-  const [tick, setTick] = useState(0)
+  const [, setTick] = useState(0)
 
   // Re-render heartbeat-age text once a second without inventing data.
   useEffect(() => {
@@ -48,7 +48,7 @@ export default function CoordinationPage() {
   const mode = sim?.mode || "DECENTRALIZED"
 
   const decisionEvents = useMemo(
-    () => events.filter((e) => [e.robot_id,e.task_id,e.event_type,e.description].join(" ").toLowerCase().includes(query.toLowerCase()) && [
+    () => events.filter((e) => [e.robot_id,e.task_id,e.event_type,e.description].join(" ").toLowerCase().includes(query.trim().toLowerCase()) && [
       "BID_SUBMITTED", "TASK_ASSIGNED", "TASK_REDISTRIBUTED", "TASK_HANDOFF",
       "COLLISION_AVOIDED", "DEADLOCK_DETECTED", "DEADLOCK_RECOVERY",
       "REROUTING", "CENTRAL_DISPATCH", "NO_FEASIBLE_ROBOT",
@@ -78,9 +78,9 @@ export default function CoordinationPage() {
     <div className="h-full w-full overflow-y-auto p-6">
       <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-white">AI Coordination Center</h1>
+          <h1 className="text-2xl font-bold text-white">Allocation decisions</h1>
           <p className="text-sm text-gray-400">
-            Live decision trace from the agents themselves — bids, assignments, conflict negotiation and handoffs.
+            Compare bids, trace task ownership and inspect handoffs between robots.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -93,7 +93,7 @@ export default function CoordinationPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+      <div className="readings grid grid-cols-2 md:grid-cols-4 mb-5">
         <Stat label="Bids submitted" value={String(bidCount)} accent="text-cyan-400" />
         <Stat label="Assignments" value={String(assignedCount)} accent="text-emerald-400" />
         <Stat label="Conflicts avoided" value={String(conflicts)} accent="text-amber-400" />
@@ -129,10 +129,10 @@ export default function CoordinationPage() {
                     {latestRound.bids.map((b: any) => (
                       <tr key={b.robot_id} className={`border-b border-steel/20 ${b.robot_id === latestRound.winner ? "bg-emerald-500/10" : ""}`}>
                         <td className="py-1.5 pr-2 text-cyan-300">{b.robot_id}</td>
-                        <td className="py-1.5 pr-2 text-gray-200">{b.score?.toFixed(4) ?? "—"}</td>
-                        <td className="py-1.5 pr-2 text-gray-400">{b.dist ?? "—"}</td>
-                        <td className="py-1.5 pr-2 text-gray-400">{b.battery == null ? "—" : b.battery+"%"}</td>
-                        <td className="py-1.5 pr-2 text-gray-400">{b.energy ?? "—"}</td>
+                        <td className="py-1.5 pr-2 text-gray-200">{b.score?.toFixed(4) ?? "N/A"}</td>
+                        <td className="py-1.5 pr-2 text-gray-400">{b.dist ?? "N/A"}</td>
+                        <td className="py-1.5 pr-2 text-gray-400">{b.battery == null ? "N/A" : b.battery+"%"}</td>
+                        <td className="py-1.5 pr-2 text-gray-400">{b.energy ?? "N/A"}</td>
                         <td className="py-1.5 pr-2">
                           {b.feasible ? <CheckCircle2 size={12} className="text-emerald-400" /> : <XCircle size={12} className="text-rose-400" />}
                         </td>
@@ -157,7 +157,9 @@ export default function CoordinationPage() {
             <div className="flex items-center gap-2 mb-3">
               <Network size={16} className="text-cyan-400" />
               <SectionTitle>Decisions</SectionTitle>
-              <input className="input-field max-w-xs" placeholder="Filter robot, task or decision" value={query} onChange={e=>setQuery(e.target.value)} />
+              <label className="field-label">Filter decisions
+                <input className="input-field max-w-xs" placeholder="Filter robot, task or decision" value={query} onChange={e=>setQuery(e.target.value)} />
+              </label>
               <span className="ml-auto text-[10px] text-gray-500">{decisionEvents.length} decisions</span>
             </div>
             <div className="max-h-[440px] overflow-y-auto space-y-1 font-mono text-[10px] bg-black/30 p-3 rounded border border-steel/30">
@@ -170,7 +172,7 @@ export default function CoordinationPage() {
                 </div>
               ))}
               {decisionEvents.length === 0 && (
-                <div className="text-gray-500">No coordination decisions yet. Start the simulation or place a delivery.</div>
+                <div className="text-gray-500">{query.trim() ? "No matching decisions." : "No coordination decisions yet. Start the simulation or place a delivery."}</div>
               )}
             </div>
           </Panel>
@@ -185,7 +187,7 @@ export default function CoordinationPage() {
                   <Bot size={12} className="text-cyan-400 shrink-0" />
                   <span className="text-gray-200 font-mono">{r.robot_id}</span>
                   <span className="text-gray-500 truncate">{r.state}</span>
-                  <span className="ml-auto font-mono text-cyan-300">{r.current_task_id || "—"}</span>
+                  <span className="ml-auto font-mono text-cyan-300">{r.current_task_id || "Unassigned"}</span>
                 </div>
               ))}
               {robots.length === 0 && <div className="text-xs text-gray-500">Waiting for fleet telemetry…</div>}

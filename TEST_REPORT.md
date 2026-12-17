@@ -5,15 +5,17 @@
 | Check | Observed result |
 |---|---|
 | Baseline | npm ci and build passed. Pytest 61 passed. No Vitest cases or frontend lint script existed. |
-| Final build | npm run build completed TypeScript and Vite production bundling. Standalone tsc --noEmit produced no diagnostics. Vite reported a 895 kB lazy 3D chunk before compression, around 243 kB gzip. |
+| Final build | npm run build completed TypeScript and Vite production bundling. Standalone tsc --noEmit produced no diagnostics. The lazy 3D chunk exceeds Vite's 500 kB warning threshold. |
 | Camera | npm test -- --run passed 12 real projection cases. |
-| Backend | python -m pytest -q passed 67 tests. Deprecation notices from Starlette/AnyIO and pytest-asyncio. |
+| Backend | python -m pytest -q passed 70 tests, including facility routing and recovery. Starlette emitted an AnyIO deprecation warning. |
 | Scenario endpoints | The integration test iterates all 16 definitions, checking active ID, pause, resume, stop, reset and cleared tasks. This does not prove every scenario reaches its intended terminal state. |
 | HTTP and WebSocket | Checked paused snapshots, resume, speed 4, invalid speed and invalid quantity. Both CSV and JSON analytics endpoints returned nonempty HTTP 200 responses. |
 | API walkthrough | Ran app/tests/e2e_api_check.py against an isolated local backend. Inspected task records after it finished because the script prints success before checking delivery completion. |
 | Static checks | git diff --check passed. No repository lint command. |
 
 ## Browser and workflow evidence
+
+The facility run passed 14 of 15 browser checks. The first teardown count was 264 and subsequent counts stayed at 284. The revised check compares every teardown after two warm-up cycles against cycle two. The focused run passed five checks including 24 cycles at 264 listeners, 12 visible navigation names at 774 × 732, scenario presets, fleet controls and a 12-route layout scan in both themes. This checks browser listeners and JS heap only. It does not measure GPU memory.
 
 The live tour used read-only navigation. All tests involving actions used localhost. Both screenshot sets use a 1440 × 900 desktop viewport with local simulation data, and the baseline uses the original frontend. Captures show different points in the run. The images are suitable for visual comparison, not deterministic pixel diffs.
 
@@ -26,4 +28,4 @@ The live tour used read-only navigation. All tests involving actions used localh
 
 ## Limits
 
-The review was not exhaustive. No full keyboard, tooltip, chart-axis, clipboard, download UI, every-marker, all-agents-down, rapid-submit, interrupted HTTP, full GPU profiling or long-duration memory certification. Automated API and projection checks do not replace those tests. The communication graph shows potential peers, not per-packet traces. The original simplified simulation still uses wall time for several dwell, retry and reporting intervals. A deadline is recorded, not guaranteed by the scheduler. An order with a free-form cargo description uses the existing inventory lookup. Use the warehouse product selector for exact SKU selection. The isolated demo is a terminal workflow. No hosted infrastructure test or publication was requested for the application.
+The browser tests cover Chrome on Windows with software WebGL. Physical GPU frame times, multi-hour memory behavior, other browser engines and a full assistive technology audit remain unverified. Automated API and projection checks do not replace those tests. The communication graph shows potential peers, not per-packet traces. The original simplified simulation still uses wall time for several dwell, retry and reporting intervals. A deadline is recorded, not guaranteed by the scheduler. An order with a free-form cargo description uses the existing inventory lookup. Use the warehouse product selector for exact SKU selection. The isolated demo is a terminal workflow. No hosted infrastructure test or publication was requested for the application.

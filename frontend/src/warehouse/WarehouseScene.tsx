@@ -7,14 +7,14 @@
 
 import * as THREE from "three"
 import {
-  Component, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  Component, createContext, useContext, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react"
 import { Canvas, useFrame, useThree } from "@react-three/fiber"
-import { Html, Line, OrbitControls } from "@react-three/drei"
+import { Line, OrbitControls } from "@react-three/drei"
 import { useSimStore } from "@/store/simulation"
 import type { Robot } from "@/types"
 import { listLocations } from "@/services/api"
-import { CHARGING_STATIONS, LAYOUT_ZONES, RACK_BLOCKS, SUPPORT_COLUMNS } from "@/warehouse/layout2d"
+import { CHARGING_STATIONS, DISTRICTS, LAYOUT_ZONES, RACK_BLOCKS, SUPPORT_COLUMNS, directionAngle, type Fixture } from "@/warehouse/layout2d"
 import type { WarehouseDestination } from "@/warehouse/Warehouse2D"
 import { frameDistance } from "./framing"
 import { CAMERA_EVENT } from "@/warehouse/camera"
@@ -124,48 +124,57 @@ function makeWoodTexture(): HTMLCanvasElement {
   return c
 }
 
-// These textures/materials are intentionally created once at module scope and
-// shared by every warehouse mount. They must NOT be disposed when the route
-// unmounts: the singleton stays valid and reopening the warehouse reuses it
-// without leaking a new GPU copy per navigation. (Per-scene JSX geometries and
-// label sprites are disposed automatically by R3F / their own effects.)
-const texConcrete = new THREE.CanvasTexture(makeConcreteTexture())
-texConcrete.wrapS = texConcrete.wrapT = THREE.RepeatWrapping
-texConcrete.repeat.set(10, 10)
-texConcrete.colorSpace = THREE.SRGBColorSpace
+// Cache only CPU-side images. Shared Three materials retain renderer dispose
+// listeners across route changes, so each canvas owns its GPU resources.
+const concreteImage = makeConcreteTexture()
+const cardboardImage = makeCardboardTexture()
+const woodImage = makeWoodTexture()
 
-const texCardboard = new THREE.CanvasTexture(makeCardboardTexture())
-texCardboard.wrapS = texCardboard.wrapT = THREE.RepeatWrapping
-texCardboard.colorSpace = THREE.SRGBColorSpace
+function createMaterials() {
+  const texConcrete = new THREE.CanvasTexture(concreteImage)
+  texConcrete.wrapS = texConcrete.wrapT = THREE.RepeatWrapping
+  texConcrete.repeat.set(10, 10)
+  texConcrete.colorSpace = THREE.SRGBColorSpace
 
-const texWood = new THREE.CanvasTexture(makeWoodTexture())
-texWood.wrapS = texWood.wrapT = THREE.RepeatWrapping
-texWood.colorSpace = THREE.SRGBColorSpace
+  const texCardboard = new THREE.CanvasTexture(cardboardImage)
+  texCardboard.wrapS = texCardboard.wrapT = THREE.RepeatWrapping
+  texCardboard.colorSpace = THREE.SRGBColorSpace
 
-// ---------- Shared materials ----------
-const matFloor = new THREE.MeshStandardMaterial({
-  map: texConcrete,
-  color: 0xffffff,
-  roughness: 0.8,
-  metalness: 0.12,
-})
-const matSteel = new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.38, metalness: 0.92 })
-const matSteelDark = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.45, metalness: 0.9 })
-const matCardboard = new THREE.MeshStandardMaterial({ map: texCardboard, roughness: 0.88, metalness: 0.02 })
-const matWood = new THREE.MeshStandardMaterial({ map: texWood, roughness: 0.9, metalness: 0.03 })
-const matWall = new THREE.MeshStandardMaterial({ color: 0x191c20, roughness: 0.95, metalness: 0.05 })
-const matCyan = new THREE.MeshStandardMaterial({
-  color: 0x00d4ff,
-  emissive: 0x00d4ff,
-  emissiveIntensity: 2.4,
-  roughness: 0.25,
-  metalness: 0.1,
-})
-const matHeadlight = new THREE.MeshStandardMaterial({
-  color: 0xfff6e0,
-  emissive: 0xfff2d0,
-  emissiveIntensity: 3.2,
-})
+  const texWood = new THREE.CanvasTexture(woodImage)
+  texWood.wrapS = texWood.wrapT = THREE.RepeatWrapping
+  texWood.colorSpace = THREE.SRGBColorSpace
+
+  // ---------- Shared materials ----------
+  const matFloor = new THREE.MeshStandardMaterial({
+    map: texConcrete,
+    color: 0xffffff,
+    roughness: 0.8,
+    metalness: 0.12,
+  })
+  const matSteel = new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.38, metalness: 0.92 })
+  const matSteelDark = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.45, metalness: 0.9 })
+  const matCardboard = new THREE.MeshStandardMaterial({ map: texCardboard, roughness: 0.88, metalness: 0.02 })
+  const matWood = new THREE.MeshStandardMaterial({ map: texWood, roughness: 0.9, metalness: 0.03 })
+  const matWall = new THREE.MeshStandardMaterial({ color: 0x191c20, roughness: 0.95, metalness: 0.05 })
+  const matHeadlight = new THREE.MeshStandardMaterial({
+    color: 0xfff6e0,
+    emissive: 0xfff2d0,
+    emissiveIntensity: 3.2,
+  })
+  return { matFloor, matSteel, matSteelDark, matCardboard, matWood, matWall, matHeadlight }
+}
+
+const Materials = createContext<ReturnType<typeof createMaterials> | null>(null)
+function SceneMaterials({ children }: { children: ReactNode }) {
+  const materials = useMemo(createMaterials, [])
+  useEffect(() => () => {
+    for (const material of Object.values(materials)) {
+      material.map?.dispose()
+      material.dispose()
+    }
+  }, [materials])
+  return <Materials.Provider value={materials}>{children}</Materials.Provider>
+}
 
 // ---------- Small helpers ----------
 function ZoneMark({
@@ -225,6 +234,7 @@ function GlowStrip({ x, z, width, depth }: { x: number; z: number; width: number
 
 // ---------- Static environment ----------
 function Floor() {
+  const { matFloor } = useContext(Materials)!
   return (
     <mesh
       name="floor"
@@ -239,6 +249,7 @@ function Floor() {
 }
 
 function Walls() {
+  const { matWall } = useContext(Materials)!
   const h = 10
   const t = 0.6
   const half = WAREHOUSE_SIZE / 2
@@ -287,11 +298,11 @@ function Walls() {
   )
 }
 
-function RackUnit({ x, z, width, depth, height }: { x: number; z: number; width: number; depth: number; height: number }) {
-  const levels = 3
+function RackUnit({ x, z, width, depth, height, levels = 3 }: { x: number; z: number; width: number; depth: number; height: number; levels?: number }) {
+  const { matSteel, matCardboard } = useContext(Materials)!
   const levelH = height / (levels + 0.55)
-  const bays = 4
-  const rows = 8
+  const bays = Math.max(1, Math.round(width / 1.85))
+  const rows = Math.max(1, Math.round(depth / 1.85))
   const cartonW = width / bays - 0.25
   const cartonD = depth / rows - 0.25
   const cartonH = Math.min(0.95, levelH - 0.55)
@@ -303,6 +314,7 @@ function RackUnit({ x, z, width, depth, height }: { x: number; z: number; width:
       const shelfY = levelH * (lvl + 1) + 0.06
       for (let bay = 0; bay < bays; bay++) {
         for (let row = 0; row < rows; row++) {
+          if ((row * 7 + bay * 3 + lvl + depth) % 9 < 2) continue
           const px = -width / 2 + (bay + 0.5) * (width / bays)
           const pz = -depth / 2 + (row + 0.5) * (depth / rows)
           out.push({
@@ -313,7 +325,7 @@ function RackUnit({ x, z, width, depth, height }: { x: number; z: number; width:
       }
     }
     return out
-  }, [width, depth, levelH, cartonH])
+  }, [width, depth, levelH, cartonH, levels, rows, bays])
 
   const instRef = useRef<THREE.InstancedMesh>(null)
   useLayoutEffect(() => {
@@ -355,7 +367,7 @@ function RackUnit({ x, z, width, depth, height }: { x: number; z: number; width:
         return (
           <mesh key={`shelf-${lvl}`} position={[0, y, 0]} castShadow receiveShadow>
             <boxGeometry args={[width, 0.12, depth]} />
-            <primitive object={matSteelDark} attach="material" />
+            <meshStandardMaterial color="#ad5723" roughness={0.62} metalness={0.35} />
           </mesh>
         )
       })}
@@ -374,15 +386,16 @@ function RackUnit({ x, z, width, depth, height }: { x: number; z: number; width:
 }
 
 function RackBlocks() {
+  const racks = useSimStore(s => s.sim?.facility?.racks) ?? RACK_BLOCKS
   return (
     <group>
-      {RACK_BLOCKS.map(({ id, rect }) => {
+      {racks.map(({ id, rect, levels }) => {
         const { rowMin, rowMax, colMin, colMax } = rect
         const { x, z } = gridToWorld((rowMin + rowMax) / 2, (colMin + colMax) / 2)
         return (
           <group key={id}>
-            <RackUnit x={x} z={z} width={(colMax - colMin + 1) * CELL - 1} depth={(rowMax - rowMin + 1) * CELL - 1} height={4} />
-            <LabelSprite text={id} color="#cbd5e1" position={[x, 4.5, z]} height={1.25} />
+            <RackUnit x={x} z={z} levels={levels} width={(colMax - colMin + 1) * CELL - 1} depth={(rowMax - rowMin + 1) * CELL - 1} height={(levels ?? 3)*1.4} />
+            <LabelSprite text={id} color="#f5f3ea" position={[x, (levels ?? 3)*1.4+0.45, z]} height={1.25} />
           </group>
         )
       })}
@@ -423,9 +436,10 @@ function CeilingAndLights() {
 }
 
 function AisleGuides() {
+  const facility = useSimStore(s => s.sim?.facility)
   return (
     <group>
-      {AISLE_CENTERS_X.map((x, i) => (
+      {(facility ? [9, 16, 28, 35].map(col => gridToWorld(0,col).x) : AISLE_CENTERS_X).map((x, i) => (
         <GlowStrip key={`aisle-${i}`} x={x} z={0} width={0.16} depth={WAREHOUSE_DEPTH - 6} />
       ))}
       <GlowStrip x={0} z={CROSS_AISLE_Z} width={WAREHOUSE_SIZE - 6} depth={0.16} />
@@ -463,7 +477,7 @@ function Zones({ zones }: { zones: Zone[] }) {
 function makeLabelTexture(text: string, color: string) {
   const canvas = document.createElement("canvas")
   const ctx = canvas.getContext("2d")!
-  const font = "600 44px Inter, 'Segoe UI', system-ui, sans-serif"
+  const font = "600 44px 'IBM Plex Sans Variable', 'Segoe UI', system-ui, sans-serif"
   ctx.font = font
   const textWidth = ctx.measureText(text).width
   const w = Math.ceil(textWidth) + 40
@@ -502,12 +516,18 @@ function makeLabelTexture(text: string, color: string) {
   return { tex, aspect: w / h }
 }
 
-function LabelSprite({ text, color, position, height = 0.62 }: { text: string; color: string; position: [number, number, number]; height?: number }) {
+function LabelSprite({ text, color, position, height = 0.62, pixels, raised }: { text: string; color: string; position: [number, number, number]; height?: number; pixels?: number; raised?: boolean }) {
+  const screenHeight = useThree(s => s.size.height)
+  const scale = pixels ? pixels * 2 * Math.tan(29 * Math.PI / 180) / Math.max(screenHeight, 1) : height
   const { tex, aspect } = useMemo(() => makeLabelTexture(text, color), [text, color])
+  // Three's default sprite geometry is global. Give the label its own
+  // buffers so a retired renderer cannot stay attached to that singleton.
+  const geometry = useMemo(() => new THREE.Sprite().geometry.clone(), [])
+  useEffect(() => () => geometry.dispose(), [geometry])
   useEffect(() => () => tex.dispose(), [tex])
   return (
-    <sprite position={position} scale={[height * aspect, height, 1]} renderOrder={20} raycast={() => null}>
-      <spriteMaterial map={tex} transparent depthWrite={false} depthTest={false} toneMapped={false} />
+    <sprite geometry={geometry} center-y={pixels ? (raised ? -1.35 : -0.22) : 0.5} position={position} scale={[scale * aspect, scale, 1]} renderOrder={pixels ? 24 : 20} raycast={() => null}>
+      <spriteMaterial map={tex} sizeAttenuation={!pixels} transparent depthWrite={false} depthTest={false} toneMapped={false} />
     </sprite>
   )
 }
@@ -515,15 +535,18 @@ function LabelSprite({ text, color, position, height = 0.62 }: { text: string; c
 // ---------- Robots ----------
 function RobotModel({
   robot,
+  raisedLabel,
   selected,
   showLabels,
   onSelect,
 }: {
   robot: Robot
+  raisedLabel: boolean
   selected: boolean
   showLabels: boolean
   onSelect: (id: string) => void
 }) {
+  const { matSteel, matSteelDark, matHeadlight, matCardboard, matWood } = useContext(Materials)!
   const group = useRef<THREE.Group>(null)
   const target = useRef(new THREE.Vector3(robot.x, 0, robot.z))
   // Only the first spawn position is passed to the scene graph. Subsequent
@@ -545,8 +568,9 @@ function RobotModel({
     const dz = target.current.z - g.position.z
     const distance = Math.hypot(dx, dz)
 
-    if (distance > 14) {
-      // Backend respawned / teleported this robot.
+    // A dropped update or an aisle turn must never draw a diagonal shortcut
+    // through a rack. Smooth only within one straight cell segment.
+    if (distance > CELL + 0.01 || (Math.abs(dx) > 0.01 && Math.abs(dz) > 0.01)) {
       g.position.set(target.current.x, 0, target.current.z)
     } else if (distance > 0.001) {
       const k = 1 - Math.exp(-16 * delta)
@@ -554,19 +578,7 @@ function RobotModel({
       g.position.z += dz * k
     }
 
-    // AMRs drive holonomically: the chassis keeps a fixed heading and slides
-    // straight along the aisle instead of pivoting/rotating while it moves.
-    g.rotation.y = 0
-
-    // Idle hover / driving vibration
-    const moving = distance > 0.06
-    g.position.y = Math.sin(state.clock.elapsedTime * (moving ? 14 : 3.2)) * (moving ? 0.012 : 0.006)
-
-    if (ledMat.current) {
-      const pulse = 0.65 + 0.35 * Math.sin(state.clock.elapsedTime * (robot.state === "FAILED" ? 9 : 4))
-      ledMat.current.emissiveIntensity = robot.state === "FAILED" || robot.state === "OFFLINE" || robot.state === "COLLIDED" ? pulse * 4 : 2.2
-    }
-    if (ringRef.current) ringRef.current.rotation.z = state.clock.elapsedTime * 0.8
+    if (ledMat.current) ledMat.current.emissiveIntensity = failed ? 3 : 1.4
   })
 
   const accent = new THREE.Color(robotColor(robot))
@@ -600,6 +612,7 @@ function RobotModel({
         </mesh>
       )}
 
+      <group rotation={[0,Math.PI - directionAngle(robot.direction)*Math.PI/180,0]} scale={[.86,1,.86]}>
       {/* Chassis */}
       <mesh position={[0, 0.42, 0]} castShadow receiveShadow>
         <boxGeometry args={[1.9, 0.42, 1.25]} />
@@ -666,12 +679,18 @@ function RobotModel({
         </group>
       )}
 
-      {showLabels && (
+      <mesh position={[0,1.31,0.53]} rotation={[Math.PI/2,0,0]}>
+        <coneGeometry args={[0.24,0.46,3]} />
+        <meshBasicMaterial color="#fff7dc" />
+      </mesh>
+      </group>
+      {(showLabels || failed || selected) && (
         <LabelSprite
-          text={`${robot.robot_id} · ${robot.state}`}
-          color={`#${accent.getHexString()}`}
-          position={[0, 1.85, 0]}
-          height={0.5}
+          text={failed || selected ? `${robot.robot_id} · ${robot.state} · ${Math.round(robot.battery)}%` : robot.robot_id}
+          color={failed ? "#ff9b91" : "#fff8ea"}
+          position={[0, 3.6, 0]}
+          pixels={selected || failed ? 23 : 19}
+          raised={raisedLabel}
         />
       )}
     </group>
@@ -710,58 +729,53 @@ function RobotPath({ robot, showPaths }: { robot: Robot; showPaths: boolean }) {
   )
 }
 
-// ---------- Destination marker ----------
-interface Dest {
-  x: number
-  z: number
-  valid: boolean
-  row: number
-  col: number
-  reason?: string
-}
 
-function DestinationMarker({ dest }: { dest: Dest }) {
-  const color = dest.valid ? "#10b981" : "#ef4444"
-  return (
-    <group position={[dest.x, 0.03, dest.z]}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.62, 0.95, 40]} />
-        <meshBasicMaterial color={color} transparent opacity={0.9} side={THREE.DoubleSide} depthWrite={false} />
-      </mesh>
-      <mesh position={[0, 0.85, 0]}>
-        <cylinderGeometry args={[0.055, 0.16, 1.6, 16]} />
-        <meshBasicMaterial color={color} transparent opacity={0.85} />
-      </mesh>
-      <mesh position={[0, 0.5, 0]}>
-        <coneGeometry args={[0.22, 0.5, 20]} />
-        <meshBasicMaterial color={color} transparent opacity={0.9} />
-      </mesh>
-      <Html center distanceFactor={26} position={[0, 1.75, 0]} style={{ pointerEvents: "none" }}>
-        <div
-          className={`whitespace-nowrap rounded px-2 py-1 text-[10px] font-semibold shadow-lg ${
-            dest.valid ? "bg-emerald-500 text-black" : "bg-rose-600 text-white"
-          }`}
-        >
-          {dest.valid ? `DELIVER TO R${dest.row} C${dest.col}` : dest.reason || "Invalid destination"}
-        </div>
-      </Html>
-    </group>
-  )
+function Equipment({ fixture: f }: { fixture: Fixture }) {
+  const { matWood, matCardboard, matSteelDark } = useContext(Materials)!
+  const { x, z } = gridToWorld((f.rowMin+f.rowMax)/2, (f.colMin+f.colMax)/2)
+  const width = (f.colMax-f.colMin+1)*CELL-0.48
+  const depth = (f.rowMax-f.rowMin+1)*CELL-0.48
+  if (f.kind === "column") return <mesh position={[x,2,z]} material={matSteelDark}><boxGeometry args={[0.7,4,0.7]}/></mesh>
+  if (f.kind === "pallet") return <group position={[x,0,z]}>
+    {Array.from({ length:f.rowMax-f.rowMin+1 }, (_,r) =>
+      Array.from({length:f.colMax-f.colMin+1}, (_,c) => {
+        const h = 0.85 + ((r+2*c)%3)*0.5
+        return <group key={r+"-"+c} position={[(c-(f.colMax-f.colMin)/2)*CELL,0,(r-(f.rowMax-f.rowMin)/2)*CELL]}>
+          <mesh material={matWood} position={[0,0.11,0]}><boxGeometry args={[1.72,0.22,1.55]}/></mesh>
+          <mesh material={matCardboard} position={[0,h/2+0.22,0]} castShadow><boxGeometry args={[1.55,h,1.4]}/></mesh>
+          <mesh position={[0,h+0.23,0]}><boxGeometry args={[0.13,0.03,1.42]}/><meshStandardMaterial color="#e8d0a2"/></mesh>
+        </group>
+      }))}
+  </group>
+  if (f.kind === "charge") return <group position={[x,0,z]}>
+    {[-1,1].map(dx=><group key={dx} position={[dx,0,0]}>
+      <mesh material={matSteelDark} position={[0,1,0]}><boxGeometry args={[1.35,2,1]}/></mesh>
+      <mesh position={[0,1.6,0.52]}><boxGeometry args={[1,0.23,0.06]}/><meshBasicMaterial color="#80e5d3"/></mesh>
+    </group>)}
+  </group>
+  const conveyor = f.kind === "roller"
+  return <group position={[x,0,z]}>
+    <mesh material={matSteelDark} position={[0,0.65,0]} castShadow><boxGeometry args={[width,1.3,depth]}/></mesh>
+    {conveyor ? Array.from({length:24},(_,i)=>
+      <mesh key={i} position={[width*((i+.5)/24-.5),1.39,0]} rotation={[Math.PI/2,0,0]}>
+        <cylinderGeometry args={[.19,.19,depth-.15,8]}/><meshStandardMaterial color="#abb4ba" metalness={.48}/>
+      </mesh>) : <>
+      <mesh position={[0,1.36,0]}><boxGeometry args={[width,.15,depth]}/><meshStandardMaterial color="#adb4b1"/></mesh>
+      <mesh position={[-1.6,1.98,-.55]} material={matSteelDark}><boxGeometry args={[1.4,1.1,.27]}/></mesh>
+      {[-.35,1.47].map(dx=><mesh key={dx} position={[dx,1.83,.32]} castShadow>
+        <boxGeometry args={[1.42,.8,1.36]}/><meshStandardMaterial color={f.kind==="pick"?"#427c87":"#c59664"}/>
+      </mesh>)}
+    </>}
+  </group>
 }
 
 function WarehouseDetails() {
+  const facility = useSimStore(s => s.sim?.facility)
   const halfDepth = WAREHOUSE_DEPTH / 2
-  const pallets = useMemo(
-    () => [
-      { x: -24, z: 18 }, { x: -24, z: 21 }, { x: 24, z: 18 },
-      { x: 18, z: 25 }, { x: 12, z: 25 }, { x: -12, z: 25 },
-    ],
-    []
-  )
   return (
     <group>
       {/* Loading dock doors set into the back wall */}
-      {[-18, 0, 18].map((x, i) => (
+      {[-34, -22, -8, 6, 26, 37].map((x, i) => (
         <group key={`dock-${i}`} position={[x, 0, -halfDepth + 0.35]}>
           <mesh position={[0, 2.9, 0]} receiveShadow>
             <boxGeometry args={[9.2, 5.8, 0.2]} />
@@ -796,23 +810,11 @@ function WarehouseDetails() {
         </mesh>
       ))}
 
-      {/* Pallets stacked with cartons around dispatch */}
-      {pallets.map((p, i) => (
-        <group key={`pallet-${i}`} position={[p.x, 0, p.z]}>
-          <mesh position={[0, 0.14, 0]} castShadow receiveShadow>
-            <boxGeometry args={[1.5, 0.16, 1.2]} />
-            <primitive object={matWood} attach="material" />
-          </mesh>
-          <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
-            <boxGeometry args={[1.35, 0.66, 1.05]} />
-            <primitive object={matCardboard} attach="material" />
-          </mesh>
-          <mesh position={[0.1, 1.0, 0.05]} castShadow>
-            <boxGeometry args={[1.0, 0.32, 0.82]} />
-            <primitive object={matCardboard} attach="material" />
-          </mesh>
-        </group>
-      ))}
+      {facility?.fixtures.map(f=><Equipment key={f.rowMin+"-"+f.colMin} fixture={f}/>)}
+      {facility && DISTRICTS.map(d=>{
+        const {x,z}=gridToWorld(d.row,d.col)
+        return <LabelSprite key={d.name} text={d.name} position={[x,1.5,z]} color="#ffce85" height={1.85}/>
+      })}
 
       {/* Overhead sprinkler / cable pipes */}
       {[-20, 0, 20].map((z, i) => (
@@ -993,6 +995,8 @@ const StaticEnvironment = memo(function StaticEnvironment({
 }: {
   zones: Zone[]
 }) {
+  const { matSteelDark } = useContext(Materials)!
+  const facility = useSimStore(s => s.sim?.facility)
   return (
     <>
       <color attach="background" args={["#070b0e"]} />
@@ -1018,7 +1022,7 @@ const StaticEnvironment = memo(function StaticEnvironment({
       <directionalLight position={[24, 22, -26]} intensity={0.45} color={0x7fb6d8} />
 
       <Floor />
-      {SUPPORT_COLUMNS.map(({ row, col }) => {
+      {!facility && SUPPORT_COLUMNS.map(({ row, col }) => {
         const { x, z } = gridToWorld(row, col)
         return (
           <mesh key={`${row}-${col}`} position={[x, 2, z]}>
@@ -1050,31 +1054,70 @@ const StaticEnvironment = memo(function StaticEnvironment({
   )
 })
 
-// Measure only after camera or selection changes. Batch DOM reads before writes
-// so the marker layer does not force layout separately for every shelf.
-function MarkerLayout() {
-  const last = useMemo(()=>new THREE.Matrix4(),[])
+// Keep all marker buttons in the page's React tree. A separate DOM root
+// per label retained delegated listeners after the WebGL view closed.
+function LocationButtons({ selection }: { selection: LocationSelection }) {
+  const racks = useSimStore(s => s.sim?.facility?.racks) ?? RACK_BLOCKS
+  return (
+    <>
+      {(["pickup", "destination"] as const).flatMap((kind) =>
+        selection[kind].map((location) => {
+          const id = location.location_id || location.zone_id || location.label
+          const selected = selection.selected[kind] === id
+          const rack = kind === "pickup" ? racks.find(({ id }) => `RACK-${id}` === location.rack_id) : undefined
+          const anchor = rack ? gridToWorld((rack.rect.rowMin + rack.rect.rowMax) / 2,
+            (rack.rect.colMin + rack.rect.colMax) / 2) : location
+          return (
+            <button key={`${kind}-${id}`} data-location={kind}
+                data-x={anchor.x} data-y={rack ? (rack.levels ?? 3)*1.4+0.6 : 0.7} data-z={anchor.z} type="button" aria-label={`Select ${kind} ${location.label}`} aria-pressed={selected}
+                title={location.label}
+                className={`absolute left-0 top-0 pointer-events-auto whitespace-nowrap rounded border px-1 py-0.5 text-[10px] font-semibold hover:bg-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-yellow-300 ${selected ? "border-white bg-cyan-800 text-white" : kind === "pickup" ? "border-amber-400 bg-slate-950 text-amber-300" : "border-cyan-400 bg-slate-950 text-cyan-300"}`}
+                onPointerDown={e => { e.currentTarget.dataset.start = e.clientX + "," + e.clientY }}
+                onPointerCancel={e => { delete e.currentTarget.dataset.start }}
+                onClick={e => {
+                  const [x,y] = (e.currentTarget.dataset.start || "").split(",").map(Number)
+                  if (!e.detail || Math.hypot(e.clientX-x, e.clientY-y) < 5) selection.pick(kind, location)
+                }}>
+                {(location.short_label || location.label).replace(/^Storage Rack /, "").replace("DELIVERY-ZONE-", "DZ-")}
+              </button>
+          )
+        })
+      )}
+    </>
+  )
+}
+
+function MarkerLayout({ layer }: { layer: React.RefObject<HTMLDivElement> }) {
+  const last = useMemo(() => new THREE.Matrix4(), [])
+  const point = useMemo(() => new THREE.Vector3(), [])
   const previous = useRef("")
-  const sample = useRef(0)
-  useFrame(({camera,events,gl,clock,size})=>{
-    if (clock.elapsedTime < sample.current) return
-    sample.current = clock.elapsedTime + 0.09
-    const root = events.connected instanceof HTMLElement ? events.connected : gl.domElement.parentElement
-    if (!root) return
-    const nodes = Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-location]"))
+  useFrame(({ camera, size }) => {
+    if (!layer.current) return
+    const nodes = Array.from(layer.current.querySelectorAll<HTMLButtonElement>("button[data-location]"))
     if (!nodes.length) return
-    const key = size.width+"/"+size.height+"/"+nodes.map(n=>n.ariaPressed).join(",")
-    if (key===previous.current && last.equals(camera.matrixWorld)) return
+    const key = [size.width, size.height, ...nodes.map(n => [n.ariaPressed,n.dataset.x,n.dataset.y,n.dataset.z].join(","))].join("/")
+    if (key === previous.current && last.equals(camera.matrixWorld)) return
     previous.current = key
     last.copy(camera.matrixWorld)
-    nodes.sort((a,b)=>Number(b.ariaPressed==="true")-Number(a.ariaPressed==="true"))
-    const bounds = nodes.map(n=>n.getBoundingClientRect())
+    nodes.sort((a,b) => Number(b.ariaPressed === "true") - Number(a.ariaPressed === "true"))
+    const sizes = nodes.map(n => [n.offsetWidth, n.offsetHeight])
     const used: DOMRect[] = []
-    nodes.forEach((node,i)=>{
-      const box = bounds[i]
-      const overlap = used.some(r=>r.left<box.right+2 && r.right>box.left-2 && r.top<box.bottom+2 && r.bottom>box.top-2)
-      const hide = overlap && node.ariaPressed!=="true" && node!==document.activeElement
+    nodes.forEach((node, i) => {
+      const [w,h] = sizes[i]
+      const {x,y,z} = node.dataset
+      point.set(Number(x),Number(y),Number(z)).project(camera)
+      const left = Math.round((point.x + 1) * size.width / 2 - w / 2)
+      let top = Math.round((1 - point.y) * size.height / 2 - h / 2)
+      const intersects = (y: number) => used.some(r => r.left < left+w+2 && r.right > left-2 && r.top < y+h+2 && r.bottom > y-2)
+      if (intersects(top)) {
+        const offset = [top-h-3,top+h+3].find(y => y>=0 && y+h<=size.height && !intersects(y))
+        if (offset !== undefined) top = offset
+      }
+      const box = new DOMRect(left, top, w, h)
+      const overlap = intersects(top)
+      const hide = Math.abs(point.z)>1 || (overlap && node.ariaPressed !== "true" && node !== document.activeElement)
       node.style.visibility = hide ? "hidden" : ""
+      node.style.transform = `translate3d(${left}px,${top}px,0)`
       if (!hide) used.push(box)
     })
   })
@@ -1088,7 +1131,6 @@ function Scene({
   selectedRobot,
   setSelectedRobot,
   zones,
-  selection,
 }: {
   robots: Robot[]
   showPaths: boolean
@@ -1096,50 +1138,26 @@ function Scene({
   selectedRobot: string | null
   setSelectedRobot: (id: string | null) => void
   zones: Zone[]
-  selection?: LocationSelection
 }) {
   return (
     <>
       <StaticEnvironment zones={zones} />
-      {selection && <MarkerLayout />}
 
       {showPaths && robots.map((r) => (
         <RobotPath key={`path-${r.robot_id}`} robot={r} showPaths={showPaths} />
       ))}
-      {robots.map((r) => (
+      {robots.map((r, index) => (
         <RobotModel
           key={r.robot_id}
           robot={r}
+          raisedLabel={robots.some((other, i) => i < index &&
+            Math.abs(other.row - r.row) <= 1 && Math.abs(other.col - r.col) <= 5)}
           selected={selectedRobot === r.robot_id}
           showLabels={showLabels}
           onSelect={(id) => setSelectedRobot(selectedRobot === id ? null : id)}
         />
       ))}
 
-      {selection && (["pickup", "destination"] as const).flatMap((kind) =>
-        selection[kind].map((location) => {
-          const id = location.location_id || location.zone_id || location.label
-          const selected = selection.selected[kind] === id
-          const rack = kind === "pickup" ? RACK_BLOCKS.find(({ id }) => `RACK-${id}` === location.rack_id) : undefined
-          const anchor = rack ? gridToWorld((rack.rect.rowMin + rack.rect.rowMax) / 2,
-            (rack.rect.colMin + rack.rect.colMax) / 2) : location
-          return (
-            <Html key={`${kind}-${id}`} position={[anchor.x, rack ? 5.5 : 0.7, anchor.z]} center zIndexRange={[10, 1]}>
-              <button data-location={kind} type="button" aria-label={`Select ${kind} ${location.label}`} aria-pressed={selected}
-                title={location.label}
-                className={`whitespace-nowrap rounded border px-1 py-0.5 text-[10px] font-semibold hover:bg-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-yellow-300 ${selected ? "border-white bg-cyan-800 text-white" : kind === "pickup" ? "border-amber-400 bg-slate-950 text-amber-300" : "border-cyan-400 bg-slate-950 text-cyan-300"}`}
-                onPointerDown={e => { e.currentTarget.dataset.start = e.clientX + "," + e.clientY }}
-                onPointerCancel={e => { delete e.currentTarget.dataset.start }}
-                onClick={e => {
-                  const [x,y] = (e.currentTarget.dataset.start || "").split(",").map(Number)
-                  if (!e.detail || Math.hypot(e.clientX-x, e.clientY-y) < 5) selection.pick(kind, location)
-                }}>
-                {(location.short_label || location.label).replace(/^Storage Rack /, "").replace("DELIVERY-ZONE-", "DZ-")}
-              </button>
-            </Html>
-          )
-        })
-      )}
     </>
   )
 }
@@ -1293,6 +1311,7 @@ export default function InteractiveWarehouse({
   const setSelectedRobot = useSimStore((s) => s.setSelectedRobot)
   const [zones, setZones] = useState<Zone[]>([])
   const [visible, setVisible] = useState(() => typeof document === "undefined" || !document.hidden)
+  const markerLayer = useRef<HTMLDivElement>(null)
   const [webglOk] = useState(supportsWebGL)
   const [ready, setReady] = useState(false)
   const [fatal, setFatal] = useState<string | null>(null)
@@ -1348,10 +1367,11 @@ export default function InteractiveWarehouse({
             gl.toneMappingExposure = 1.25
             gl.shadowMap.type = THREE.PCFSoftShadowMap
             gl.domElement.addEventListener("webglcontextlost", (event) => {
+              if (!gl.domElement.isConnected) return
               // Do not let the browser silently freeze on a dead drawing buffer.
               event.preventDefault()
               setFatal("The WebGL context was lost.")
-            }, false)
+            }, { once: true })
           }}
         >
           <OrbitControls
@@ -1374,22 +1394,29 @@ export default function InteractiveWarehouse({
           {onDiagnostics && <RobotVisibilityProbe robots={robots} onSample={onDiagnostics} />}
           {devMode && <FpsProbe enabled={visible} onSample={setFps} />}
           <CameraRig robots={robots} selectedRobotId={selectedRobot} />
-          <Scene
-            robots={robots}
-            showPaths={showPaths}
-            showLabels={showLabels}
-            selectedRobot={selectedRobot}
-            setSelectedRobot={setSelectedRobot}
-            zones={zones}
-            selection={selection}
-          />
+          {selection && <MarkerLayout layer={markerLayer} />}
+          <SceneMaterials>
+            <Scene
+              robots={robots}
+              showPaths={showPaths}
+              showLabels={showLabels}
+              selectedRobot={selectedRobot}
+              setSelectedRobot={setSelectedRobot}
+              zones={zones}
+            />
+          </SceneMaterials>
         </Canvas>
       </SceneErrorBoundary>
 
+      {selection && (
+        <div ref={markerLayer} className="absolute inset-0 z-10 overflow-hidden pointer-events-none">
+          <LocationButtons selection={selection} />
+        </div>
+      )}
       {!ready && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-graphite/80 backdrop-blur-sm">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-cyan-400/30 border-t-cyan-400" />
-          <div className="text-xs font-medium tracking-wide text-slate-300">Initializing 3D warehouse…</div>
+          <div className="text-xs font-medium tracking-wide text-gray-200">Initializing 3D warehouse…</div>
         </div>
       )}
 
