@@ -56,7 +56,7 @@ export default function FleetPage() {
         <div>
           <h1 className="text-2xl font-bold text-white mb-1">Fleet Management</h1>
           <p className="text-sm text-gray-400">
-            Real-time telemetry for all five autonomous mobile robots — positions, routes, comms and activity.
+            Select a robot to inspect its route, battery and current assignment.
           </p>
         </div>
         <div className="flex gap-2">
@@ -67,7 +67,7 @@ export default function FleetPage() {
         </div>
       </div>
 
-      <p className="mb-4 text-sm text-gray-400">{robots.length} robots · {online} online · {robots.filter(r=>r.state==="IDLE").length} idle · {robots.filter(r=>r.state==="CHARGING").length} charging · {robots.filter(r=>r.state==="FAILED").length} failed · Mean charge {robots.length ? (robots.reduce((sum,r)=>sum+r.battery,0)/robots.length).toFixed(1)+"%" : "—"}</p>
+      <p className="mb-4 text-sm text-gray-400">{robots.length} robots · {online} online · {robots.filter(r=>r.state==="IDLE").length} idle · {robots.filter(r=>r.state==="CHARGING").length} charging · {robots.filter(r=>r.state==="FAILED").length} failed · Mean charge {robots.length ? (robots.reduce((sum,r)=>sum+r.battery,0)/robots.length).toFixed(1)+"%" : "N/A"}</p>
       <div className="flex items-center gap-2 mb-4">
         <button
           onClick={() => setTab("overview")}
@@ -95,11 +95,15 @@ export default function FleetPage() {
         </span>
       </div>
 
-      <div className="flex items-center gap-3 mb-3">
+      <div className="filter-row">
+        <label className="field-label">Find a robot
         <input className="input-field max-w-sm" placeholder="Filter by robot, state, task or link" value={query} onChange={e=>setQuery(e.target.value)} />
+        </label>
+        <label className="field-label">Sort by
         <select aria-label="Sort robots" className="input-field max-w-xs" value={sort} onChange={e=>setSort(e.target.value)}>
           <option value="id">Robot ID</option><option value="battery">Lowest battery first</option><option value="state">State</option>
         </select>
+        </label>
         <span className="text-xs text-gray-400">{matches.length} of {robots.length} robots</span>
       </div>
       {!matches.length && <p className="text-sm mb-3 text-gray-400">No matching robots.</p>}
@@ -109,9 +113,11 @@ export default function FleetPage() {
             <table className="w-full text-left text-xs">
               <thead><tr>{["Robot","State","Charge","Grid","Task","Destination","Link","Distance"].map(col=><th key={col}>{col}</th>)}</tr></thead>
               <tbody>{matches.map(r=><tr key={r.robot_id} className={selectedRobot===r.robot_id?"bg-steel/30":"border-t border-steel/30"}>
-                <td><button className="font-mono font-semibold underline underline-offset-4" style={{color:robotColor(r)}} onClick={()=>setSelectedRobot(selectedRobot===r.robot_id?null:r.robot_id)}>{r.robot_id}</button></td>
+                <td><button aria-pressed={selectedRobot===r.robot_id} className="font-mono font-semibold underline underline-offset-4 whitespace-nowrap" onClick={()=>setSelectedRobot(selectedRobot===r.robot_id?null:r.robot_id)}>
+                  <span className="inline-block h-2 w-2 rounded-sm mr-2" style={{backgroundColor:robotColor(r)}}/>{r.robot_id}
+                </button></td>
                 <td>{r.state}</td><td>{r.battery.toFixed(1)}%</td><td className="font-mono">{r.row}, {r.col}</td>
-                <td>{r.current_task_id || "—"}</td><td>{r.delivery_label || "—"}</td><td>{r.communication_status}</td><td>{r.distance_travelled.toFixed(1)} m</td>
+                <td>{r.current_task_id || "Unassigned"}</td><td>{r.delivery_label || "None"}</td><td>{r.communication_status}</td><td>{r.distance_travelled.toFixed(1)} m</td>
               </tr>)}</tbody>
             </table>
           </Panel>
@@ -159,7 +165,7 @@ function RobotCard({ robot, selected, onClick }: { robot: any; selected: boolean
     >
       <div className="flex items-start justify-between mb-3">
         <div className="flex items-center gap-2">
-          <span className={`w-2.5 h-2.5 rounded-full ${m.dot} ${robot.state === "IDLE" ? "" : "animate-pulse"}`} />
+          <span className={`w-2.5 h-2.5 rounded-full ${m.dot}`} />
           <div>
             <div className="flex items-center gap-1.5 font-bold text-white">
               <span className="w-2 h-2 rounded-full" style={{ backgroundColor: robotColor(robot) }} />
@@ -183,19 +189,19 @@ function RobotCard({ robot, selected, onClick }: { robot: any; selected: boolean
       <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
         <Row icon={<MapPin size={11} />} label="Pos" value={`X ${robot.x.toFixed(1)} · Z ${robot.z.toFixed(1)}`} />
         <Row icon={<Navigation size={11} />} label="Grid" value={`R${robot.row} C${robot.col}`} />
-        <Row icon={<Navigation size={11} />} label="Dir" value={robot.direction || "—"} />
+        <Row icon={<Navigation size={11} />} label="Dir" value={robot.direction?.replace("—","Stopped") || "Stopped"} />
         <Row icon={<Gauge size={11} />} label="Speed" value={`${(robot.actual_speed ?? 0).toFixed(2)} m/s`} />
         <Row icon={<Battery size={11} />} label="Battery" value={`${robot.battery.toFixed(1)}%`} />
         <Row icon={<Activity size={11} />} label="Health" value={robot.health} />
-        <Row icon={<Package size={11} />} label="Task" value={robot.current_task_id || "—"} />
-        <Row icon={<Package size={11} />} label="Cargo" value={robot.cargo_id || "—"} />
-        <Row icon={<MapPin size={11} />} label="Pickup" value={robot.pickup_row != null ? `R${robot.pickup_row} C${robot.pickup_col}` : "—"} />
-        <Row icon={<MapPin size={11} />} label="Dest" value={robot.delivery_label || "—"} />
+        <Row icon={<Package size={11} />} label="Task" value={robot.current_task_id || "None"} />
+        <Row icon={<Package size={11} />} label="Cargo" value={robot.cargo_id || "None"} />
+        <Row icon={<MapPin size={11} />} label="Pickup" value={robot.pickup_row != null ? `R${robot.pickup_row} C${robot.pickup_col}` : "N/A"} />
+        <Row icon={<MapPin size={11} />} label="Dest" value={robot.delivery_label || "None"} />
         <Row icon={<RouteIcon size={11} />} label="Left" value={`${(robot.remaining_distance ?? 0).toFixed(1)} m`} />
-        <Row icon={<Clock size={11} />} label="ETA" value={robot.eta_seconds != null ? `${robot.eta_seconds.toFixed(0)} s` : "—"} />
+        <Row icon={<Clock size={11} />} label="ETA" value={robot.eta_seconds != null ? `${robot.eta_seconds.toFixed(0)} s` : "N/A"} />
         <Row icon={<RouteIcon size={11} />} label="Travelled" value={`${robot.distance_travelled.toFixed(1)} m`} />
         <Row icon={<Wifi size={11} />} label="Comms" value={`${robot.communication_status} · ${(robot.latency_ms ?? 0).toFixed(0)} ms`} />
-        <Row icon={<Radio size={11} />} label="Heartbeat" value={hbAge != null ? `${hbAge.toFixed(1)} s ago` : "—"} />
+        <Row icon={<Radio size={11} />} label="Heartbeat" value={hbAge != null ? `${hbAge.toFixed(1)} s ago` : "Unknown"} />
         <Row icon={<Activity size={11} />} label="State for" value={`${(robot.state_since ?? 0).toFixed(0)} s`} />
       </div>
 
@@ -218,7 +224,7 @@ function RobotMonitor({ robotId, onClose, onFocus }: { robotId: string; onClose:
     return (
       <Panel className="p-5">
         <div className="flex items-center justify-between">
-          <span className="font-bold text-white">Robot Detail — {robotId}</span>
+          <span className="font-bold text-white">Robot details · {robotId}</span>
           <Btn onClick={onClose} size="small" variant="ghost">Close</Btn>
         </div>
         <div className="text-sm text-gray-400 mt-2">No telemetry for this robot yet.</div>
@@ -234,7 +240,7 @@ function RobotMonitor({ robotId, onClose, onFocus }: { robotId: string; onClose:
         <div className="flex items-center gap-2">
           <Activity size={20} className="text-cyan-400" />
           <div>
-            <div className="font-bold text-white">Robot Detail — {robot.robot_id}</div>
+          <div className="font-bold text-white">Robot details · {robot.robot_id}</div>
             <div className="text-xs text-gray-500">{robot.activity || robot.name}</div>
           </div>
         </div>
@@ -246,25 +252,25 @@ function RobotMonitor({ robotId, onClose, onFocus }: { robotId: string; onClose:
 
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-2 mb-4">
         <InfoTile label="State" value={robot.state} />
-        <InfoTile label="Activity" value={robot.activity || "—"} />
+        <InfoTile label="Activity" value={robot.activity || robot.state} />
         <InfoTile label="Operational status" value={robot.health} />
         <InfoTile label="X coordinate" value={robot.x.toFixed(2)} />
         <InfoTile label="Z coordinate" value={robot.z.toFixed(2)} />
         <InfoTile label="Grid row" value={String(robot.row)} />
         <InfoTile label="Grid column" value={String(robot.col)} />
-        <InfoTile label="Direction" value={robot.direction || "—"} />
+        <InfoTile label="Direction" value={robot.direction?.replace("—","Stopped") || "Stopped"} />
         <InfoTile label="Speed" value={`${(robot.actual_speed ?? 0).toFixed(2)} m/s`} />
         <InfoTile label="Battery" value={`${robot.battery.toFixed(1)}%`} />
-        <InfoTile label="Task ID" value={robot.current_task_id || "—"} />
-        <InfoTile label="Cargo" value={robot.cargo_id || "—"} />
-        <InfoTile label="Pickup" value={robot.pickup_row != null ? `R${robot.pickup_row} C${robot.pickup_col}` : "—"} />
-        <InfoTile label="Destination" value={robot.delivery_label || "—"} />
+        <InfoTile label="Task ID" value={robot.current_task_id || "None"} />
+        <InfoTile label="Cargo" value={robot.cargo_id || "None"} />
+        <InfoTile label="Pickup" value={robot.pickup_row != null ? `R${robot.pickup_row} C${robot.pickup_col}` : "N/A"} />
+        <InfoTile label="Destination" value={robot.delivery_label || "None"} />
         <InfoTile label="Route waypoints" value={String(route.length)} />
         <InfoTile label="Distance travelled" value={`${robot.distance_travelled.toFixed(2)} m`} />
         <InfoTile label="Remaining" value={`${(robot.remaining_distance ?? 0).toFixed(2)} m`} />
-        <InfoTile label="ETA" value={robot.eta_seconds != null ? `${robot.eta_seconds.toFixed(1)} s` : "—"} />
+        <InfoTile label="ETA" value={robot.eta_seconds != null ? `${robot.eta_seconds.toFixed(1)} s` : "N/A"} />
         <InfoTile label="Communication" value={robot.communication_status} />
-        <InfoTile label="Last heartbeat" value={robot.last_heartbeat ? new Date(robot.last_heartbeat * 1000).toLocaleTimeString() : "—"} />
+        <InfoTile label="Last heartbeat" value={robot.last_heartbeat ? new Date(robot.last_heartbeat * 1000).toLocaleTimeString() : "Unknown"} />
         <InfoTile label="Completed" value={String(robot.tasks_completed)} />
         <InfoTile label="Failures" value={String(robot.failures)} />
         <InfoTile label="Energy" value={`${robot.total_energy_consumed.toFixed(2)} kWh`} />

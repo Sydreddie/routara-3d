@@ -36,7 +36,9 @@ export default function CameraButtons() {
     <div className="flex flex-wrap items-center gap-1 rounded-lg border border-steel/40 bg-graphite/85 backdrop-blur px-1.5 py-1 shadow-lg">
       <div className="flex items-center gap-1 mr-1">
         <Video size={11} className="text-cyan-400" />
+        <label htmlFor="camera-mode" className="text-xs">View</label>
         <select
+          id="camera-mode"
           value={mode}
           title="Camera mode"
           onChange={(e) => {

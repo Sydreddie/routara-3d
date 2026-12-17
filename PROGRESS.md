@@ -7,3 +7,7 @@
 - Phase 11 reviewed before and after captures and refined the UI. Desktop checks covered the four requested resolutions.
 - Phase 12 regression checks passed for 67 backend tests and 12 frontend tests. The initial offline-to-delayed regression was corrected. A mode change originally orphaned a task and is covered by the new route preservation test.
 - Integrated the owner's 91cb605 CORS addition by fast-forward before the GitHub checkpoint. No merge conflict. Remaining manual checks are listed in TEST_REPORT.md.
+
+## Industrial redesign, phases 6 and 7
+
+Implemented the shared fulfilment grid, robot indicators, revised workspace and named tablet navigation on redesign-dev. Verified 70 backend and 12 projection tests, browser workflows and the production build. See TEST_REPORT.md and ANTI_SLOP_REPORT.md for coverage and limits. Local changes only.

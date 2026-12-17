@@ -2457,6 +2457,7 @@ class SimulationEngine:
                 "tasks": list(self.tasks.values()),
                 "inventory": list(self.inventory.values()),
                 "charging_stations": self.charging_stations,
+                "facility": self.grid.facility,
                 "zones": self.zones,
                 "reservations": self.reservation_table.snapshot(),
                 "metrics": self.get_metrics(),

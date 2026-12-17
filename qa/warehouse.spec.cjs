@@ -1,0 +1,263 @@
+const {test, expect} = require('@playwright/test')
+const {readFile} = require('node:fs/promises')
+const api = 'http://127.0.0.1:8011'
+const button = (page,name) => page.getByRole('button',{name,exact:true})
+const download = async (page,link) => {
+  const [file] = await Promise.all([page.waitForEvent('download',{timeout:8000}),link.click()])
+  return readFile(await file.path(),'utf8')
+}
+test.beforeEach(async ({page})=>{
+  page.setDefaultTimeout(7000)
+  await page.route('**/*', route=>{
+    const url = new URL(route.request().url())
+    return [api,'http://127.0.0.1:5174'].includes(url.origin) ? route.fallback() : route.abort()
+  })
+})
+test('keyboard access to every map marker in both views',async({page})=>{
+  await page.goto('/warehouse')
+  const robot=button(page,'Inspect AMR-01')
+  await robot.press('Enter')
+  await expect(robot).toHaveAttribute('aria-pressed','true')
+  await robot.press('Space')
+  await expect(robot).toHaveAttribute('aria-pressed','false')
+  for (const mode of ['2D','3D']) {
+    await button(page,mode+' warehouse').click()
+    const markers=page.getByRole('button',{name:/^Select (pickup|destination) /})
+    await expect(markers).toHaveCount(17)
+    for(let i=0;i<17;i++){
+      const node=markers.nth(i)
+      await node.press(i%2?'Enter':'Space')
+      await expect(node).toHaveAttribute('aria-pressed','true')
+    }
+  }
+})
+test('keyboard focus stays in the request dialog and returns to the opener',async({page})=>{
+  await page.goto('/delivery')
+  const opener=button(page,'+ New Delivery')
+  await opener.press('Enter')
+  const dialog=page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByLabel('Cargo Name')).toBeVisible()
+  await page.keyboard.press('Shift+Tab')
+  await expect(dialog.locator(':focus')).toHaveCount(1)
+  for(let i=0;i<13;i++){
+    await page.keyboard.press('Tab')
+    await expect(dialog.locator(':focus')).toHaveCount(1)
+  }
+  await page.keyboard.press('Escape')
+  await expect(opener).toBeFocused()
+})
+test('interrupted order never disables a live socket or retries a write',async({page})=>{
+  let posts=0
+  await page.route('**/*',route=>{
+    if(route.request().url()!==api+'/api/delivery' || route.request().method()!=='POST') return route.fallback()
+    posts++
+    return posts===1 ? route.abort() : route.fulfill({status:422,json:{detail:'Invalid pickup'}})
+  })
+  await page.goto('/warehouse')
+  const dispatch=button(page,'Confirm Delivery')
+  await button(page,'Select destination DELIVERY-ZONE-01').press('Enter')
+  await expect(dispatch).toBeEnabled()
+  await dispatch.click()
+  await expect.poll(()=>posts).toBe(1)
+  await expect(page.getByText(/failed to fetch|request interrupted/i)).toBeVisible()
+  expect(posts).toBe(1)
+  await expect(dispatch).toBeEnabled()
+  await expect(page.getByText(/readings may be stale/)).toHaveCount(0)
+  await dispatch.click()
+  await expect(page.getByText('Invalid pickup')).toBeVisible()
+  await expect(dispatch).toBeEnabled()
+})
+test('double click dispatches once, chart tooltips and attachments agree',async({page,request})=>{
+  await request.post(api+'/api/simulation/reset')
+  await request.post(api+'/api/simulation/start',{data:{mode:'DECENTRALIZED'}})
+  await request.post(api+'/api/simulation/speed',{data:{speed:4}})
+  const stock = async()=> (await (await request.get(api+'/api/simulation/state')).json()).inventory.find(i=>i.item_id==='ITEM-001').available
+  const initial=await stock()
+  await page.goto('/warehouse')
+  await button(page,'Select destination DELIVERY-ZONE-01').press('Enter')
+  const dispatch=button(page,'Confirm Delivery')
+  await expect(dispatch).toBeEnabled()
+  await dispatch.dblclick()
+  const tasks=async()=> (await (await request.get(api+'/api/simulation/state')).json()).tasks
+  await expect.poll(async()=> (await tasks()).length).toBe(1)
+  await expect.poll(async()=> (await tasks())[0].status,{timeout:60000}).toBe('COMPLETED')
+  expect(await tasks()).toHaveLength(1)
+  expect(await stock()).toBe(initial-1)
+  await page.goto('/analytics')
+  await expect(page.locator('.recharts-cartesian-axis-tick-value').first()).toBeVisible()
+  const charts=page.locator('.recharts-wrapper')
+  await expect(charts).toHaveCount(4)
+  await expect(charts.first().locator('.recharts-xAxis')).toContainText(/\d+:\d+:\d+/)
+  await expect(charts.nth(2).locator('.recharts-xAxis')).toContainText('#1')
+  await expect(charts.first().locator('.recharts-line-curve')).toHaveCount(1)
+  for(const [i,chart] of (await charts.all()).entries()){
+    const mark=chart.locator(i===1?'.recharts-sector':'.recharts-surface').first()
+    await mark.hover()
+    const tooltip=chart.locator('.recharts-tooltip-wrapper')
+    await expect(tooltip).toBeVisible()
+    if(i===0) await expect(tooltip).toContainText('Pending')
+  }
+  const json=JSON.parse(await download(page,page.getByRole('link',{name:'JSON'})))
+  expect(json.summary.completed_deliveries).toBe(1)
+  const csv=await download(page,page.getByRole('link',{name:'CSV'}))
+  expect(csv).toMatch(/^timestamp,completed,pending,avg_delivery_time/)
+  expect(csv.trim().split(/\r?\n/).at(-1).split(',')[1]).toBe('1')
+})
+test('copy a log description and export exactly the filtered rows',async({page,context,request})=>{
+  await context.grantPermissions(['clipboard-read','clipboard-write'])
+  await request.post(api+'/api/network/AMR-01/delayed')
+  await request.post(api+'/api/network/AMR-01/online')
+  await page.goto('/logs')
+  await page.getByPlaceholder('Search events...').fill('NETWORK_DELAY')
+  const rows=page.locator('tbody summary')
+  await expect(rows.first()).toBeVisible()
+  await rows.first().press('Enter')
+  await button(page,'Copy description').click()
+  await expect(page.getByText('Description copied')).toBeVisible()
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(await rows.first().innerText())
+  const events=JSON.parse(await download(page,button(page,'Export JSON')))
+  expect(events).toHaveLength(await rows.count())
+  expect(events.every(e=>e.event_type==='NETWORK_DELAY')).toBeTruthy()
+})
+test('camera interruption, pointer cancellation and repeated 3D teardown',async({page})=>{
+  test.setTimeout(300000)
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.goto('/warehouse?fps')
+  const camera=page.getByTitle('Camera mode')
+  const canvas=page.locator('canvas')
+  const fps=page.getByText(/^\d+ fps$/)
+  const client=await page.context().newCDPSession(page)
+  const heaps=[], rates=[]
+  const listeners=[]
+  const cycles=Number(process.env.QA_CYCLES || 4)
+  for(let i=0;i<cycles;i++){
+    await button(page,'3D warehouse').click()
+    await expect(canvas).toHaveCount(1)
+    await expect(fps).toBeVisible({timeout:15000})
+    rates.push(parseInt(await fps.innerText()))
+    if(i===0){
+      const box=await canvas.boundingBox()
+      const x=box.x+box.width*.35, y=box.y+box.height*.65
+      await camera.selectOption('isometric')
+      await page.mouse.move(x,y)
+      await page.mouse.down({button:'right'})
+      await page.mouse.move(x+60,y-15,{steps:6})
+      await page.mouse.up({button:'right'})
+      await expect(camera).toHaveValue('free')
+      await camera.selectOption('top')
+      await page.mouse.move(x,y)
+      await page.mouse.wheel(0,120)
+      await expect(camera).toHaveValue('free')
+      await camera.selectOption('cinematic')
+      await page.mouse.move(x,y)
+      await page.mouse.down()
+      await canvas.dispatchEvent('pointercancel',{pointerId:1,pointerType:'mouse'})
+      await page.mouse.move(x+60,y)
+      await page.mouse.up()
+      await expect(camera).toHaveValue('cinematic')
+    }
+    await button(page,'2D warehouse').click()
+    await expect(canvas).toHaveCount(0)
+    // Allow the renderer to release its context before collecting a heap sample.
+    await page.waitForTimeout(800)
+    await client.send('Runtime.discardConsoleEntries')
+    await client.send('HeapProfiler.collectGarbage')
+    heaps.push(Math.round((await client.send('Runtime.getHeapUsage')).usedSize/1048576))
+    listeners.push((await client.send('Memory.getDOMCounters')).jsEventListeners)
+    if((i+1)%5===0) console.log('Cycle',i+1,'heap MiB',heaps.at(-1),'listeners',listeners.at(-1))
+  }
+  console.log('Post-unmount JS heap MiB',heaps,'listeners',listeners,'initial FPS samples',rates)
+  // The second mount initializes shared handlers. Check every subsequent teardown.
+  for (const count of listeners.slice(2)) expect(count).toBeLessThanOrEqual(listeners[1]+8)
+  expect(errors).toEqual([])
+})
+test('keyboard navigation across all routes and network node filtering',async({page})=>{
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.goto('/')
+  for(const path of ['warehouse','fleet','delivery','tasks','coordination','communication','failure-lab','scenario','analytics','logs','settings','']){
+    await page.locator('a[href="/'+path+'"]').first().press('Enter')
+    await expect(page).toHaveURL('/'+path)
+    await expect(page.locator('main')).not.toHaveText('Loading...')
+    await expect(page.locator('main')).not.toBeEmpty()
+    if(path==='communication'){
+      const node=button(page,'AMR-01')
+      const query=page.getByPlaceholder('Filter events by robot, task or type')
+      await node.press('Enter')
+      await expect(query).toHaveValue('AMR-01')
+      await node.press('Space')
+      await expect(query).toHaveValue('')
+    }
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  }
+  expect(errors).toEqual([])
+})
+test('overview, display themes and responsive toolbar',async({page})=>{
+  await page.goto('/')
+  await expect(page.locator('main .fleet-row')).toHaveCount(5)
+  await expect(page.locator('.fleet-row')).toHaveCount(5)
+  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.getByText(/Initializing 3D/)).toHaveCount(0)
+  await button(page,'Reset floor camera').click()
+  const capture=async name=>{
+    if(process.env.QA_SCREENSHOTS) {
+      await page.screenshot({path:require('node:path').join(process.env.QA_SCREENSHOTS,name+'.png')})
+    }
+  }
+  await capture('Overview')
+  await button(page,'2D').click()
+  await expect(page.locator('canvas')).toHaveCount(0)
+  await expect(page.getByText('RECEIVING',{exact:true})).toBeVisible()
+  await capture('Plan')
+  for(const [width,height] of [[1366,768],[1536,864],[1920,1080],[774,732],[390,844]]){
+    await page.setViewportSize({width,height})
+    expect(await page.locator('header').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+    expect(await page.locator('.overview').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+  }
+  await page.setViewportSize({width:1440,height:900})
+  await button(page,'3D').click()
+  await expect(page.locator('canvas')).toBeVisible()
+  await page.getByRole('link',{name:'Open warehouse'}).click()
+  await button(page,'3D warehouse').click()
+  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.getByText(/Initializing 3D/)).toHaveCount(0)
+  await expect(page.getByRole('button',{name:/^Select pickup /}).first()).toBeVisible()
+  await capture('Warehouse')
+  await page.locator('nav a[href="/settings"]').click()
+  await page.getByRole('button',{name:/^light$/i}).click()
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveClass(/theme-light/)
+  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.getByText(/Initializing 3D/)).toHaveCount(0)
+  await capture('Light')
+})
+test('new deliveries appear in priority and creation order',async({page,request})=>{
+  await request.post(api+'/api/simulation/reset')
+  for(const priority of ['2','5','3']){
+    await page.goto('/delivery?new=1')
+    await page.getByLabel('Priority',{exact:true}).selectOption(priority)
+    await button(page,'Confirm & Watch Delivery').click()
+    await expect(page).toHaveURL('/failure-lab')
+  }
+  await page.goto('/tasks')
+  const priorities=page.locator('tbody td:nth-child(4)')
+  await expect(priorities).toHaveText(['5','3','2'])
+  await page.getByRole('button',{name:/Order.*Open first/}).click()
+  await expect(priorities).toHaveText(['3','5','2'])
+})
+test('WebGL context loss can be recovered without leaving the warehouse',async({page})=>{
+  await page.goto('/warehouse')
+  await button(page,'3D warehouse').click()
+  const canvas=page.locator('canvas')
+  await expect(canvas).toBeVisible()
+  await expect(page.getByText(/Initializing 3D/)).toHaveCount(0)
+  await canvas.evaluate(el=>el.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext())
+  await expect(page.getByText('3D view stopped')).toBeVisible()
+  await button(page,'Reload 3D scene').click()
+  await expect(canvas).toBeVisible()
+  await expect(page.getByText(/Initializing 3D/)).toHaveCount(0)
+  await button(page,'Select destination DELIVERY-ZONE-01').click()
+  await expect(button(page,'Confirm Delivery')).toBeEnabled()
+})

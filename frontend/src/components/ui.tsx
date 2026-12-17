@@ -2,16 +2,15 @@ import * as React from "react"
 
 export function Panel({ children, className = "", onClick }: { children?: React.ReactNode; className?: string; onClick?: () => void }) {
   return (
-    <div role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={e => {if (onClick && e.key === "Enter") onClick()}} onClick={onClick} className={`bg-graphite-light border border-steel/40 rounded-xl shadow-sm ${className}`}>{children}</div>
+    <div role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={e => {
+      if (onClick && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onClick() }
+    }} onClick={onClick} className={`surface bg-graphite-light border border-steel/40 rounded-xl shadow-sm ${className}`}>{children}</div>
   )
 }
 
 export function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 mb-3">
-      <div className="w-px h-3 bg-cyan-500" />
-      <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">{children}</span>
-    </div>
+    <h2 className="section-heading mb-3">{children}</h2>
   )
 }
 
@@ -59,9 +58,10 @@ export function StatCard({ title, value, sub, color = "cyan", trend }: { title: 
   )
 }
 
-export function InputField({ value, onChange, type = "text", className = "", min, max }: { value: string | number; onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => void; type?: string; className?: string; min?: string | number; max?: string | number }) {
+export function InputField({ id, value, onChange, type = "text", className = "", min, max }: { id?: string; value: string | number; onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => void; type?: string; className?: string; min?: string | number; max?: string | number }) {
   return (
     <input
+      id={id}
       type={type}
       min={min}
       max={max}

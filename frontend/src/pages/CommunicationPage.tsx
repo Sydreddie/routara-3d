@@ -89,7 +89,7 @@ export default function CommunicationPage() {
   const visibleEvents = events.filter(e=>[e.robot_id,e.task_id,e.event_type,e.description].join(" ").toLowerCase().includes(query.trim().toLowerCase()))
   const online = network?.online ?? robots.filter((r) => r.communication_status === "online").length
   const total = network?.total ?? robots.length
-  const reliability = network?.sent ? (network.reliability * 100).toFixed(1) + "%" : "—"
+  const reliability = network?.sent ? (network.reliability * 100).toFixed(1) + "%" : "N/A"
   const health = network?.health || "unknown"
   const healthCls = health === "healthy"
     ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
@@ -113,7 +113,7 @@ export default function CommunicationPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-5">
+      <div className="readings grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 mb-5">
         <MetricTile label="Online agents" value={`${online}/${total}`} accent="text-emerald-400" />
         <MetricTile label="Broadcasts" value={String(network?.sent ?? 0)} accent="text-cyan-400" icon={<ArrowUp size={12} />} />
         <MetricTile label="Peer receipts" value={String(network?.received ?? 0)} accent="text-emerald-400" icon={<ArrowDown size={12} />} />
@@ -130,7 +130,7 @@ export default function CommunicationPage() {
               <Summary label="Carrying work" value={String(robots.filter((r) => r.current_task_id).length)} cls="text-cyan-400" />
               <Summary label="Traffic conflicts" value={String(sim?.metrics?.collision_events ?? 0)} cls="text-amber-400" />
               <Summary label="Interrupted tasks" value={String(sim?.metrics?.tasks_interrupted ?? 0)} cls="text-rose-400" />
-              <Summary label="Oldest heartbeat" value={network?.agents?.length ? Math.max(...network.agents.map((a:any)=>a.heartbeat_age))+" s" : "—"} cls="text-gray-300" />
+              <Summary label="Oldest heartbeat" value={network?.agents?.length ? Math.max(...network.agents.map((a:any)=>a.heartbeat_age))+" s" : "No reports"} cls="text-gray-300" />
             </div>
           </Panel>
 
@@ -197,7 +197,9 @@ export default function CommunicationPage() {
             <SectionTitle>Simulation events</SectionTitle>
             <span className="ml-auto text-[10px] text-gray-500">{visibleEvents.length} events</span>
           </div>
-          <input className="input-field mb-2" placeholder="Filter events by robot, task or type" value={query} onChange={e=>setQuery(e.target.value)} />
+          <label className="field-label">Network event filter
+            <input className="input-field mb-2" placeholder="Filter events by robot, task or type" value={query} onChange={e=>setQuery(e.target.value)} />
+          </label>
           <div className="max-h-[640px] overflow-y-auto space-y-1 font-mono text-[11px] bg-black/30 p-3 rounded border border-steel/30">
             {visibleEvents.map((e, i) => (
               <div key={`${e.timestamp || ""}-${i}`} className="leading-relaxed">

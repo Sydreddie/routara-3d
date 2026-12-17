@@ -160,6 +160,8 @@ export function sendWS(msg: any): void {
   }
 }
 
+class HttpError extends Error {}
+
 async function request(path: string, opts: RequestInit = {}): Promise<any> {
   const method = (opts.method || "GET").toUpperCase()
   const retryable = method === "GET" || method === "HEAD"
@@ -176,25 +178,23 @@ async function request(path: string, opts: RequestInit = {}): Promise<any> {
         ...opts,
         signal: controller.signal,
       })
-      window.clearTimeout(timeout)
-      if (res.ok) return res.json()
-      const text = await res.text().catch(() => "")
-      // Retry only transient server/rate-limit responses for idempotent reads.
-      if (!retryable || ![408, 429, 500, 502, 503, 504].includes(res.status)) {
-        throw new Error(text || `Request failed ${res.status}`)
-      }
-      lastError = new Error(text || `Request failed ${res.status}`)
-    } catch (error) {
-      window.clearTimeout(timeout)
+      if (res.ok) return await res.json()
+      const text = await res.text()
+      let message = text || `Request failed ${res.status}`
+      try {
+        const { detail } = JSON.parse(text)
+        if (typeof detail === "string") message = detail
+      } catch { /* Some proxies return plain text. */ }
+      const error = new HttpError(message)
+      if (!retryable || ![408, 429, 500, 502, 503, 504].includes(res.status)) throw error
       lastError = error
-      if (error instanceof Error && error.message.startsWith("Request failed")) {
-        throw error
-      }
-      if (!retryable) {
-        useSimStore.getState().setConnectionState("reconnecting")
-        throw error
-      }
-      useSimStore.getState().setConnectionState("reconnecting")
+    } catch (error) {
+      // Only the WebSocket lifecycle controls live feed availability.
+      if (error instanceof HttpError) throw error
+      if (!retryable) throw new Error("Request interrupted. Check current state before trying again.")
+      lastError = error
+    } finally {
+      window.clearTimeout(timeout)
     }
   }
   throw lastError instanceof Error ? lastError : new Error("Request failed")

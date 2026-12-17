@@ -61,7 +61,7 @@ export const useSimStore = create<SimulationStore>()(
       logs: [],
       selectedRobot: null,
       selectedTask: null,
-      sidebarOpen: true,
+      sidebarOpen: typeof window === "undefined" || window.innerWidth >= 768,
       fullscreen: false,
       activePage: "overview",
       showPaths: true,
@@ -76,7 +76,9 @@ export const useSimStore = create<SimulationStore>()(
           const robots = s.robots || []
           const tasks = s.tasks || []
           return {
-            sim: s,
+            sim: s.facility && s.facility.revision === state.sim?.facility?.revision
+              ? { ...s, facility: state.sim.facility }
+              : s,
             simSpeed: s.speed,
             robots,
             tasks,

@@ -56,8 +56,26 @@ export function rectPx(rect: LayoutRect) {
   }
 }
 
-/** Six rack blocks, split by the horizontal cross-aisle (rows 13-15). */
-export const RACK_BLOCKS: Array<{ id: string; rect: LayoutRect }> = [
+export type Fixture = LayoutRect & { kind: "pick" | "pack" | "roller" | "charge" | "pallet" | "column" }
+export interface Facility {
+  revision: string
+  racks: Array<{ id: string; rect: LayoutRect; levels?: number }>
+  fixtures: Fixture[]
+}
+
+// Paint only. All solids come from the authoritative facility snapshot.
+export const DISTRICTS = [
+  { name: "BULK STORAGE", row: 12.5, col: 9 },
+  { name: "HIGH DENSITY", row: 12.5, col: 26 },
+  { name: "RECEIVING", row: 3, col: 38 },
+  { name: "PICKING", row: 19.5, col: 8 },
+  { name: "PACKING", row: 19, col: 33 },
+  { name: "DISPATCH", row: 27, col: 31 },
+  { name: "CHARGE", row: 13, col: 21.5 },
+]
+
+/** Compatibility only for older servers without facility snapshots. */
+export const RACK_BLOCKS: Facility["racks"] = [
   { id: "A-01", rect: { rowMin: 4, rowMax: 12, colMin: 2, colMax: 6 } },
   { id: "A-02", rect: { rowMin: 16, rowMax: 24, colMin: 2, colMax: 6 } },
   { id: "B-01", rect: { rowMin: 4, rowMax: 12, colMin: 9, colMax: 13 } },
@@ -81,7 +99,7 @@ export const SUPPORT_COLUMNS: Array<{ row: number; col: number }> = [6, 12, 18].
 export const LAYOUT_ZONES: LayoutZone[] = [
   { id: "PACKING-ZONE", label: "PACKING", kind: "pickup", rowMin: 26, rowMax: 28, colMin: 2, colMax: 7, labelRow: 25, labelCol: 4 },
   { id: "DISPATCH-ZONE", label: "DISPATCH", kind: "delivery", rowMin: 26, rowMax: 28, colMin: 23, colMax: 28, labelRow: 25, labelCol: 25 },
-  { id: "CHARGING-ZONE", label: "CHARGING", kind: "charging", rowMin: 12, rowMax: 14, colMin: 19, colMax: 24, labelRow: 11, labelCol: 21 },
+  { id: "CHARGING-ZONE", label: "CHARGING", kind: "charging", rowMin: 13, rowMax: 14, colMin: 21, colMax: 22 },
   { id: "BUFFER-LEFT", label: "LEFT BUFFER", kind: "buffer", rowMin: 13, rowMax: 15, colMin: 1, colMax: 2, labelRow: 14, labelCol: 1.5 },
   { id: "BUFFER-RIGHT", label: "RIGHT BUFFER", kind: "buffer", rowMin: 13, rowMax: 15, colMin: 42, colMax: 43, labelRow: 14, labelCol: 42.5 },
   { id: "RESTRICTED-HV", label: "RESTRICTED", kind: "restricted", rowMin: 2, rowMax: 4, colMin: 2, colMax: 4 },

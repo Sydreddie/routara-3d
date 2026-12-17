@@ -214,18 +214,18 @@ export default function WarehousePage() {
   }
 
   return (
-    <div className="h-full w-full flex flex-col overflow-auto bg-graphite">
+    <div className="h-full w-full flex flex-col overflow-auto">
       <div className="flex-1 flex flex-col lg:flex-row lg:min-h-0">
         {/* Map */}
         <div className={`min-w-0 p-3 flex flex-col gap-2 ${fullscreen ? "fixed inset-0 z-50 bg-graphite" : "flex-1"}`}>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="map-toolbar flex flex-wrap items-center gap-2">
             {(["2D", "3D"] as const).map((mode) => (
               <button type="button" key={mode} aria-pressed={view === mode} onClick={() => setView(mode)}
                 className={`rounded border px-3 py-2 text-sm focus-visible:outline focus-visible:outline-cyan-300 ${view === mode ? "border-cyan-400 text-cyan-300" : "border-steel text-gray-300"}`}>
                 {mode} warehouse
               </button>
             ))}
-            <span className="text-sm text-gray-400">{!pickup ? "Choose a pickup rack" : !destination ? "Choose a destination" : "Review delivery details"}</span>
+            <span className="ml-auto text-sm text-gray-400">{!pickup ? "Choose a pickup rack" : !destination ? "Choose a destination" : "Review delivery details"}</span>
             {view === "3D" && <button className="btn-ghost text-xs" aria-pressed={markers} onClick={() => setMarkers(!markers)}>{markers ? "Hide" : "Show"} markers</button>}
             {fullscreen && <button className="btn-ghost ml-auto" onClick={toggleFullscreen}>Exit full screen</button>}
 
@@ -246,7 +246,7 @@ export default function WarehousePage() {
               selected: { pickup: pickup?.location_id, destination: destination?.location_id || destination?.zone_id },
               pick: (kind, location) => kind === "pickup" ? pickPickup(location) : pickDestination(location),
             }} />
-            <div className="absolute bottom-2 left-2 z-20"><CameraButtons /></div>
+            <div className="camera-dock absolute bottom-3 left-3 right-3 z-20 w-fit max-w-[95%]"><CameraButtons /></div>
           </>}
 
           {/* Warehouse status overlay */}
@@ -278,17 +278,17 @@ export default function WarehousePage() {
           <SectionTitle>New delivery</SectionTitle>
           <Panel className="p-3 space-y-3">
             <div>
-              <label className="mb-1 block text-[11px] text-gray-400">Inventory product</label>
+              <label htmlFor="inventory-product" className="mb-1 block text-[11px] text-gray-400">Inventory product</label>
               <select
                 className="input-field w-full"
-                value={selectedItemId}
+                id="inventory-product" value={selectedItemId}
                 onChange={(e) => setSelectedItemId(e.target.value)}
                 disabled={inventory.length === 0}
               >
                 {inventory.length === 0 && <option value="">Waiting for inventory…</option>}
                 {inventory.map((item) => (
                   <option key={item.item_id} value={item.item_id}>
-                    {item.name} · {item.available} avail · {item.rack_id}
+                    {item.name} · {item.available} avail
                   </option>
                 ))}
               </select>
@@ -326,7 +326,7 @@ export default function WarehousePage() {
             <div>
               <label className="mb-1 block text-[11px] text-gray-400">Pickup location</label>
               <select aria-label="Pickup location" className="input-field w-full" value={pickup?.location_id || ""} onChange={(e) => pickPickup(pickupLocations.find((p: any) => p.location_id === e.target.value))}>
-                {pickupLocations.map((loc: any) => <option key={loc.location_id} value={loc.location_id}>{loc.label} · {inventory.find(item=>item.item_id===loc.item_id)?.available ?? loc.available} avail</option>)}
+                {pickupLocations.map((loc: any) => <option key={loc.location_id} value={loc.location_id}>{loc.rack_id || loc.label} · {inventory.find(item=>item.item_id===loc.item_id)?.available ?? loc.available} avail</option>)}
               </select>
             </div>
             <div>
@@ -378,7 +378,7 @@ export default function WarehousePage() {
             </Btn>
             </div>
             <div className="text-center text-[10px] text-gray-500">
-              Robot assignment uses the backend bidding/allocation engine.
+              The fleet assigns a robot after confirmation.
             </div>
           </Panel>
 
@@ -418,10 +418,10 @@ export default function WarehousePage() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-1 text-[10px] text-gray-500">
-                  <span>Pickup <span className="font-mono text-gray-300">R{trackedTask.pickup_row ?? "—"} C{trackedTask.pickup_col ?? "—"}</span></span>
-                  <span>Drop <span className="font-mono text-gray-300">R{trackedTask.destination_row ?? "—"} C{trackedTask.destination_col ?? "—"}</span></span>
-                  <span>ETA <span className="font-mono text-gray-300">{assignedRobot?.eta_seconds != null ? `${assignedRobot.eta_seconds.toFixed(0)}s` : "—"}</span></span>
-                  <span>Remaining <span className="font-mono text-gray-300">{assignedRobot?.remaining_distance != null ? `${assignedRobot.remaining_distance.toFixed(1)}m` : "—"}</span></span>
+                  <span>Pickup <span className="font-mono text-gray-300">R{trackedTask.pickup_row ?? "?"} C{trackedTask.pickup_col ?? "?"}</span></span>
+                  <span>Drop <span className="font-mono text-gray-300">R{trackedTask.destination_row ?? "?"} C{trackedTask.destination_col ?? "?"}</span></span>
+                  <span>ETA <span className="font-mono text-gray-300">{assignedRobot?.eta_seconds != null ? `${assignedRobot.eta_seconds.toFixed(0)}s` : "Pending"}</span></span>
+                  <span>Remaining <span className="font-mono text-gray-300">{assignedRobot?.remaining_distance != null ? `${assignedRobot.remaining_distance.toFixed(1)}m` : "Pending"}</span></span>
                 </div>
 
                 {trackedTask.ownership && (
@@ -468,13 +468,13 @@ export default function WarehousePage() {
                   selectedRobot === r.robot_id ? "border-cyan-500 bg-cyan-500/10" : "border-steel/30 bg-black/20"
                 }`}
               >
-                <span className="flex h-7 w-9 items-center justify-center rounded border text-[10px] font-bold" style={{ color: robotColor(r), borderColor: `${robotColor(r)}66` }}>
+                <span className="flex h-7 w-9 items-center justify-center rounded border text-xs font-bold" style={{ borderLeft: `4px solid ${robotColor(r)}` }}>
                   {r.robot_id.replace("AMR-", "")}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium text-gray-200">{r.robot_id}</span>
                   <span className={`block truncate text-[10px] ${stateText(r.state)}`}>
-                    {r.state} · {r.direction || "—"} · {(r.actual_speed ?? r.speed ?? 0).toFixed(1)}
+                  {r.state} · {r.direction && r.direction !== "—" ? r.direction : "Stopped"} · {(r.actual_speed ?? r.speed ?? 0).toFixed(1)}
                   </span>
                 </span>
                 <span className="shrink-0 text-right">
@@ -503,7 +503,9 @@ export default function WarehousePage() {
                 <RobotTelemetry robot={selected} />
                 <div className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-steel/30 pt-2 text-[11px]">
                   <span className="text-gray-500">Task</span>
-                  <span className="truncate text-right font-mono text-gray-300">{selected.current_task_id || "—"}</span>
+                  <span className="break-all text-right font-mono text-gray-300">{selected.current_task_id || "Unassigned"}</span>
+                  <span className="text-gray-500">Destination</span>
+                  <span className="text-right">{selected.delivery_label || (selected.target_row != null ? `R${selected.target_row} C${selected.target_col}` : "None")}</span>
                   <span className="text-gray-500">Health</span>
                   <span className={`text-right ${selected.health === "healthy" ? "text-emerald-400" : "text-rose-400"}`}>{selected.health}</span>
                   <span className="text-gray-500">Comms</span>

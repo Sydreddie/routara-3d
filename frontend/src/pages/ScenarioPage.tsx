@@ -18,7 +18,7 @@ const FALLBACK_DEFS: Record<string, Def> = {
     description: "One central controller evaluates every available robot and dispatches the delivery to exactly one suitable robot.",
   },
   centralized_problematic: {
-    name: "Problematic Centralized — Duplicate Assignment",
+    name: "Centralized duplicate assignment",
     description: "Two equally eligible robots both receive the same task ID and converge on the same pickup, producing a collision and an undelivered product.",
   },
   decentralized_normal: {
@@ -26,7 +26,7 @@ const FALLBACK_DEFS: Record<string, Def> = {
     description: "Robots exchange bids and collectively select one suitable robot to complete the delivery.",
   },
   decentralized_multi_assignment: {
-    name: "Coordinated Decentralized — Multiple Assignment",
+    name: "Decentralized multiple assignment",
     description: "Two robots receive the same task, coordinate priority and route choice, and avoid collision through waiting and yielding.",
   },
 }
@@ -152,7 +152,7 @@ export default function ScenarioPage() {
         pickup_rack_id: selectedPickup.rack_id,
         item_id: selectedPickup.item_id,
       })
-      setMessage(`${defs[id]?.name || id} started with ${selectedPickup.name || selectedPickup.label}.`)
+      setMessage(`${defs[id]?.name.replace(" — ", " · ") || id} started with ${selectedPickup.name || selectedPickup.label}.`)
       refresh()
     } catch (e: any) {
       setMessage(e?.message || String(e))
@@ -192,7 +192,7 @@ export default function ScenarioPage() {
     return <Badge className={cls}>{status.toUpperCase()}</Badge>
   }
 
-  const cmp = (id: string, key: string, fallback = "—") => {
+  const cmp = (id: string, key: string, fallback = "No run") => {
     const value = comparison?.[id]?.[key]
     return value === undefined || value === null || value === "" ? fallback : String(value)
   }
@@ -212,7 +212,7 @@ export default function ScenarioPage() {
         <div>
           <h1 className="text-2xl font-bold text-white mb-1">Scenario Simulator</h1>
           <p className="text-sm text-gray-400">
-            Centralized and decentralized delivery scenarios driven by the real simulation engine.
+            Use the same order to compare controller dispatch with robot bidding.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -279,24 +279,22 @@ export default function ScenarioPage() {
         </div>
       </Panel>
 
-      <div className="grid lg:grid-cols-2 gap-4 mb-6">
+      <div className="scenario-register mb-6">
         {SCENARIO_IDS.map((id) => {
           const def = defs[id] || FALLBACK_DEFS[id]
           const active = isActive(id)
           const item = comparison?.[id]
           return (
-            <Panel key={id} className={`p-5 ${active ? "border-cyan-500/50" : ""}`}>
+            <section key={id} aria-label={def.name.replace(" — ", " · ")} className={active ? "active-run" : ""}>
               <div className="flex items-start gap-2">
                 <div className="flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-sm font-bold text-white">{def?.name || id}</h2>
+                    <h2 className="text-sm font-bold text-white">{def.name.replace(" — ", " · ")}</h2>
                     {statusBadge(id)}
                   </div>
-                  <p className="text-[11px] text-gray-400 mt-1 leading-snug">{def?.description}</p>
+                  <p className="text-[13px] text-gray-400 mt-1 leading-snug">{def?.description}</p>
                 </div>
-                {id.includes("multi_assignment") || id === "centralized_problematic"
-                  ? <AlertTriangle size={18} className="text-amber-400 shrink-0" />
-                  : <CheckCircle2 size={18} className="text-emerald-400 shrink-0" />}
+                {id === "centralized_problematic" && <AlertTriangle size={18} aria-label="Collision scenario" className="text-amber-400 shrink-0" />}
               </div>
 
               {item && (
@@ -307,7 +305,7 @@ export default function ScenarioPage() {
                   </div>
                   <div className="rounded border border-steel/30 bg-black/30 p-2">
                     <div className="text-gray-500 uppercase tracking-wider">Result</div>
-                    <div className={`font-mono ${item.collision === "Yes" ? "text-rose-400" : "text-emerald-300"}`}>{item.delivery_result || "—"}</div>
+                    <div className={`font-mono ${item.collision === "Yes" ? "text-rose-400" : "text-emerald-300"}`}>{item.delivery_result || "Pending"}</div>
                   </div>
                 </div>
               )}
@@ -323,8 +321,8 @@ export default function ScenarioPage() {
                 </div>
               )}
 
-              <div className="mt-4 flex gap-2">
-                <Btn onClick={() => start(id)} variant={id === "centralized_problematic" ? "danger" : "primary"}
+              <div className="run-actions flex gap-2">
+                <Btn onClick={() => start(id)} variant={id === "centralized_problematic" ? "danger" : "ghost"}
                   disabled={!!busy} icon={<Play size={14} />} full>
                   {busy === id ? "Starting…" : "Start Simulation"}
                 </Btn>
@@ -332,7 +330,7 @@ export default function ScenarioPage() {
                   Reset Simulation
                 </Btn>
               </div>
-            </Panel>
+            </section>
           )
         })}
       </div>
@@ -349,7 +347,7 @@ export default function ScenarioPage() {
               {collisionShot && collision && (
                 <div className="absolute top-2 left-2 right-2 z-10 rounded-lg border border-rose-500/60 bg-rose-950/80 px-3 py-2 text-[11px] text-rose-200 shadow-lg">
                   <div className="flex items-center gap-2 font-bold text-rose-300">
-                    <AlertTriangle size={14} /> COLLISION — BOTH ROBOTS STOPPED
+                    <AlertTriangle size={14} /> Collision. Both robots stopped.
                   </div>
                   <div className="mt-1 font-mono">
                     {(collision.robot_ids || []).join(" + ")} · {collision.task_id}
@@ -416,7 +414,7 @@ export default function ScenarioPage() {
                           {r.state}
                         </td>
                         <td className="py-1.5 font-mono text-gray-400">{Math.round(r.battery ?? 0)}%</td>
-                        <td className="py-1.5 font-mono text-[10px] text-gray-400">{r.current_task_id || "—"}</td>
+                        <td className="py-1.5 font-mono text-[10px] text-gray-400">{r.current_task_id || "Unassigned"}</td>
                         <td className="py-1.5 font-mono text-[10px] text-gray-500">R{r.row} C{r.col}</td>
                       </tr>
                     )
@@ -430,16 +428,16 @@ export default function ScenarioPage() {
             <div className="flex items-center gap-2 mb-3">
               <Truck size={15} className="text-cyan-400" />
               <SectionTitle>Task Assignment</SectionTitle>
-              {activeId && <span className="ml-auto text-[10px] text-gray-500">{defs[activeId]?.name || activeId}</span>}
+              {activeId && <span className="ml-auto text-[10px] text-gray-500">{defs[activeId]?.name.replace(" — ", " · ") || activeId}</span>}
             </div>
             {activeId || activeTask ? (
               <div className="grid sm:grid-cols-2 gap-2 text-[11px]">
-                <Info label="Task ID" value={live?.task_id || activeTask?.task_id || "—"} mono />
-                <Info label="Task status" value={activeTask?.status || activeComparison?.delivery_result || "—"} />
-                <Info label="Assigned robot(s)" value={assignedIds.length ? assignedIds.join(", ") : "—"} mono />
-                <Info label="Assignment" value={activeComparison?.task_assignment || (duplicate ? "Duplicate assignment" : "—")} />
-                <Info label="Pickup" value={activeTask?.pickup_row != null ? `R${activeTask.pickup_row} C${activeTask.pickup_col}` : "—"} mono />
-                <Info label="Destination" value={activeTask?.destination_label || activeComparison?.destination_label || "—"} />
+                <Info label="Task ID" value={live?.task_id || activeTask?.task_id || "None"} mono />
+                <Info label="Task status" value={activeTask?.status || activeComparison?.delivery_result || "No task"} />
+                <Info label="Assigned robots" value={assignedIds.length ? assignedIds.join(", ") : "None"} mono />
+                <Info label="Assignment" value={activeComparison?.task_assignment || (duplicate ? "Duplicate assignment" : "None")} />
+                <Info label="Pickup" value={activeTask?.pickup_row != null ? `R${activeTask.pickup_row} C${activeTask.pickup_col}` : "N/A"} mono />
+                <Info label="Destination" value={activeTask?.destination_label || activeComparison?.destination_label || "N/A"} />
               </div>
             ) : (
               <div className="text-xs text-gray-500">Start a scenario to see the central controller's assignment.</div>
@@ -452,7 +450,7 @@ export default function ScenarioPage() {
           </Panel>
 
           <Panel className="p-4">
-            <SectionTitle>Comparison — Actual Simulation Data</SectionTitle>
+            <SectionTitle>Scenario comparison</SectionTitle>
             <div className="overflow-x-auto mt-2">
               <table className="w-full text-left text-[11px] border-collapse">
                 <thead className="border-b border-steel/40">
@@ -475,7 +473,7 @@ export default function ScenarioPage() {
             </div>
             <Divider label="Evidence" />
             <div className="text-[10px] text-gray-500">
-              Values are measured from the backend task register and robot state — no synthetic metrics. Run each scenario to populate its column.
+              Run each scenario to compare delivery outcomes from the task register and fleet.
             </div>
           </Panel>
         </div>

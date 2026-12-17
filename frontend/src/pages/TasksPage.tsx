@@ -57,7 +57,7 @@ export default function TasksPage() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-white">Task Management</h1>
-          <p className="text-sm text-gray-400">All delivery tasks from the backend simulation.</p>
+          <p className="text-sm text-gray-400">Review the queue by priority or creation time. Stock changes at pickup.</p>
         </div>
         <Btn onClick={load} variant="ghost" icon={<RefreshCw size={16} />}>Refresh</Btn>
       </div>
@@ -65,12 +65,16 @@ export default function TasksPage() {
       <Panel className="p-5">
         <SectionTitle>Task register</SectionTitle>
         <button className="btn-ghost mb-3" onClick={()=>setQueue(!queue)}>Order · {queue ? "Open first, then priority" : "Most recent"}</button>
-        <div className="flex gap-2 mb-3">
+        <div className="filter-row">
+          <label className="field-label">Search tasks
           <input className="input-field max-w-sm" placeholder="Search task, cargo, robot or destination" value={search} onChange={e=>setSearch(e.target.value)} />
+          </label>
+          <label className="field-label">Task status
           <select className="input-field max-w-xs" aria-label="Task status" value={status} onChange={e=>setStatus(e.target.value)}>
             <option value="">All statuses</option>
             {Array.from(new Set([...tasks.map(t=>t.status),status])).filter(Boolean).map(v=><option key={v}>{v}</option>)}
           </select>
+          </label>
           <button className="btn-ghost" onClick={()=>{setSearch("");setStatus("")}}>Clear</button>
         </div>
         <div className="overflow-x-auto">
@@ -97,9 +101,9 @@ export default function TasksPage() {
                   <td className="py-3 text-xs font-mono text-gray-300">{t.task_id}</td>
                   <td className="py-3 text-xs text-gray-300">{t.cargo_name}</td>
                   <td className="py-3 text-xs text-gray-300">{t.quantity}</td><td className="text-xs">{t.priority}</td>
-                  <td className="py-3 text-xs text-gray-300 font-mono">{t.pickup_rack_id || "—"}</td>
-                  <td className="py-3 text-xs text-gray-300 font-mono">{t.destination_label || "—"}</td>
-                  <td className="py-3 text-xs text-gray-300 font-mono">{t.assigned_robot_id || "—"}</td>
+                  <td className="py-3 text-xs text-gray-300 font-mono">{t.pickup_rack_id || "None"}</td>
+                  <td className="py-3 text-xs text-gray-300 font-mono">{t.destination_label || "None"}</td>
+                  <td className="py-3 text-xs text-gray-300 font-mono">{t.assigned_robot_id || "Unassigned"}</td>
                   <td className="py-3"><Badge className={STATUS_COLOR[t.status] || "bg-gray-500/20 text-gray-400 border border-gray-500/30"}>{t.status}</Badge></td>
                   <td className="py-3 text-right">
                     {cancellable(t.status) && <Btn onClick={() => cancel(t.task_id)} size="small" variant="danger">Cancel</Btn>}

@@ -75,10 +75,12 @@ export default function FailureLabPage() {
       </div>
 
       <div className="flex flex-wrap gap-2 mb-3 items-center">
+        <label className="field-label">Failure target
         <select aria-label="Failure target" className="input-field max-w-xs" value={target?.robot_id || ""} onChange={e=>setSelectedRobot(e.target.value || null)}>
           <option value="">Select robot</option>
           {robots.map(r=><option key={r.robot_id} value={r.robot_id}>{r.robot_id} · {r.state} {r.current_task_id}</option>)}
         </select>
+        </label>
         {target?.state === "FAILED" ?
           <Btn disabled={busy || !connected} onClick={()=>execute(()=>recoverRobot(target.robot_id))}>Restore robot</Btn> :
           <Btn variant="danger" disabled={busy || !connected || !target || target.state==="OFFLINE" || !sim?.running} onClick={()=>target && execute(()=>injectRobotFailure(target.robot_id))}>Inject robot failure</Btn>}
@@ -89,7 +91,7 @@ export default function FailureLabPage() {
         {/* The warehouse gets the full row so the wide six-column layout remains readable. */}
         <div className="lg:col-span-12">
           <Panel className="p-4 h-[clamp(380px,72vh,800px)] flex flex-col">
-            <SectionTitle>Live 3D Warehouse</SectionTitle>
+            <SectionTitle>Fleet response · {currentMode === "CENTRALIZED" ? "Centralized" : "Decentralized"}</SectionTitle>
             <div className="flex-1 relative bg-black/40 rounded-lg border border-steel/40 overflow-hidden">
               <InteractiveWarehouse />
               <div className="absolute bottom-2 left-2 z-10">
@@ -153,7 +155,7 @@ export default function FailureLabPage() {
                         n.status === "recovering" ? "border-purple-500 bg-purple-500/20 text-purple-400" :
                         "border-cyan-500 bg-cyan-500/20 text-cyan-400"
                       }`}
-                      title={`${n.label} — ${n.status}`}
+                    title={`${n.label} · ${n.status}`}
                     >
                       {n.type === "controller" ? (n.id === "PRIMARY" ? "C" : "B") : n.label.replace("AMR-", "")}
                     </div>
@@ -173,8 +175,8 @@ export default function FailureLabPage() {
           <Panel className="p-4 order-2 lg:col-span-6">
             <SectionTitle>Run metrics · latest incident times</SectionTitle>
             <div className="grid grid-cols-3 gap-3 mb-4">
-              <StatCard title="Detection Time" value={currentExp?.detection_time_ms ? currentExp.detection_time_ms.toFixed(1) + " ms" : "—"} color="cyan" />
-              <StatCard title="Recovery Time" value={currentExp?.recovery_time_ms ? currentExp.recovery_time_ms.toFixed(1) + " ms" : "—"} color="emerald" />
+              <StatCard title="Detection Time" value={currentExp?.detection_time_ms ? currentExp.detection_time_ms.toFixed(1) + " ms" : "N/A"} color="cyan" />
+              <StatCard title="Recovery Time" value={currentExp?.recovery_time_ms ? currentExp.recovery_time_ms.toFixed(1) + " ms" : "N/A"} color="emerald" />
               <StatCard title="Tasks Interrupted" value={currentExp?.tasks_interrupted ?? 0} color="amber" />
               <StatCard title="Reassigned or complete" value={currentExp?.tasks_recovered ?? 0} color="emerald" />
               <StatCard title="Completed Deliveries" value={currentExp?.completed_deliveries ?? 0} color="cyan" />

@@ -48,6 +48,18 @@ export default function NotificationCenter() {
   const events = useSimStore((s) => s.sim?.recent_events || [])
   const [notes, setNotes] = useState<Note[]>([])
   const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setOpen(false)
+        trigger.current?.focus()
+      }
+    }
+    window.addEventListener("keydown", escape)
+    return () => window.removeEventListener("keydown", escape)
+  }, [open])
   const [filter, setFilter] = useState<"ALL" | Severity>("ALL")
   const seen = useRef<Set<string>>(new Set())
   const mountedAt = useRef(Date.now())
@@ -84,7 +96,7 @@ export default function NotificationCenter() {
       <button
         onClick={() => setOpen((v) => !v)}
         className="relative p-2 text-gray-400 hover:text-white hover:bg-steel/30 rounded-lg transition-colors"
-        title="Robot activity notifications"
+        ref={trigger} aria-expanded={open} title="Robot activity notifications"
       >
         <Bell size={18} />
         {unread > 0 && (
@@ -109,7 +121,7 @@ export default function NotificationCenter() {
               >
                 <CheckCheck size={12} /> Clear
               </button>
-              <button onClick={() => setOpen(false)} className="text-gray-500 hover:text-white">
+              <button aria-label="Close notifications" onClick={() => { setOpen(false); trigger.current?.focus() }} className="text-gray-500 hover:text-white">
                 <X size={14} />
               </button>
             </div>
